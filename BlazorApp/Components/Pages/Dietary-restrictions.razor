@@ -1,0 +1,231 @@
+﻿@page "/dietary-restrictions"
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@inject HttpClient http
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@using Models
+
+@if (currentUser == null)
+{
+    <!-- הודעת טעינה עד לסיום בדיקת הסשן -->
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות גישה...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex justify-content-center align-items-center min-vh-100 bg-light" dir="rtl">
+        <div class="card border-0 shadow-lg p-4 rounded-4 text-center" style="max-width: 400px; width: 100%;">
+
+            <!-- סרגל התקדמות עליון - שלב 3 מתוך 3 -->
+            <div class="d-flex justify-content-center gap-2 mb-3">
+                <div class="bg-success rounded" style="width: 30px; height: 4px;"></div>
+                <div class="bg-success rounded" style="width: 30px; height: 4px;"></div>
+                <div class="bg-success rounded" style="width: 30px; height: 4px;"></div>
+            </div>
+
+            <!-- כותרות -->
+            <h4 class="fw-bold text-dark mb-1">אלרגיות והגבלות תזונתיות</h4>
+            <p class="text-muted small mb-4">סמן מה שרלוונטי לגביך (אפשר לדלג אם אין)</p>
+
+            @if (!string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-danger py-2 fs-7 mb-3">@errorMessage</div>
+            }
+
+            <!-- גריד כרטיסיות בחירה -->
+            <div class="row g-3 mb-4">
+
+                <!-- כרטיסיה 1: ללא גלוטן -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedRestrictions.Contains("gluten") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleRestriction("gluten")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedRestrictions.Contains("gluten"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🌾</div>
+                        <div class="fw-bold small text-dark">ללא גלוטן</div>
+                    </div>
+                </div>
+
+                <!-- כרטיסיה 2: ללא לקטוז -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedRestrictions.Contains("lactose") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleRestriction("lactose")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedRestrictions.Contains("lactose"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🥛</div>
+                        <div class="fw-bold small text-dark">ללא לקטוז</div>
+                    </div>
+                </div>
+
+                <!-- כרטיסיה 3: אלרגיה לאגוזים -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedRestrictions.Contains("nuts") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleRestriction("nuts")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedRestrictions.Contains("nuts"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🥜</div>
+                        <div class="fw-bold small text-dark">אלרגיה לאגוזים</div>
+                    </div>
+                </div>
+
+                <!-- כרטיסיה 4: טבעוני -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedRestrictions.Contains("vegan") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleRestriction("vegan")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedRestrictions.Contains("vegan"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🌱</div>
+                        <div class="fw-bold small text-dark">טבעוני</div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- כפתור סיום והרשמה -->
+            <button class="btn btn-success w-100 py-2.5 rounded-3 fw-bold fs-6"
+                    style="background-color: #2d6a4f; border: none;"
+                    @onclick="FinishOnboarding">
+                סיום והרשמה 🚀
+            </button>
+
+        </div>
+    </div>
+}
+
+@code {
+    private Users currentUser;
+    private HashSet<string> selectedRestrictions = new();
+    private string errorMessage = string.Empty;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                // 1. טעינת נתוני המשתמש הזמני מהסשן
+                var tempResult = await MySession.GetAsync<Users>("TempUser");
+                if (tempResult.Success && tempResult.Value != null)
+                {
+                    currentUser = tempResult.Value;
+
+                    if (!string.IsNullOrEmpty(currentUser.DietaryRestrictions))
+                    {
+                        selectedRestrictions = currentUser.DietaryRestrictions
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                            .ToHashSet();
+                    }
+
+                    StateHasChanged();
+                    return;
+                }
+
+                // 2. תמיכה במשתמש רשום קיים
+                var userResult = await MySession.GetAsync<Users>("UserObject");
+                if (userResult.Success && userResult.Value != null)
+                {
+                    currentUser = userResult.Value;
+                    if (!string.IsNullOrEmpty(currentUser.DietaryRestrictions))
+                    {
+                        selectedRestrictions = currentUser.DietaryRestrictions
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                            .ToHashSet();
+                    }
+
+                    StateHasChanged();
+                    return;
+                }
+
+                // 3. אם אין סשן פעיל - החזרה לדף ההרשמה
+                Nav.NavigateTo("/register");
+            }
+            catch
+            {
+                Nav.NavigateTo("/register");
+            }
+        }
+    }
+
+    // סימון וביטול בחירת הגבלה
+    private void ToggleRestriction(string restriction)
+    {
+        if (selectedRestrictions.Contains(restriction))
+        {
+            selectedRestrictions.Remove(restriction);
+        }
+        else
+        {
+            selectedRestrictions.Add(restriction);
+        }
+    }
+
+    // שמירת הנתונים המלאים במסד הנתונים וסיום ההרשמה
+    private async Task FinishOnboarding()
+    {
+        if (currentUser != null)
+        {
+            try
+            {
+                errorMessage = string.Empty;
+
+                // 1. עדכון שדה ההגבלות באובייקט
+                currentUser.DietaryRestrictions = string.Join(",", selectedRestrictions);
+
+                // 2. שליחת המשתמש השלם לשרת
+                var response = await http.PostAsJsonAsync("https://localhost:7293/api/My/InsertUser", currentUser);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    // קריאת התשובה כמחרוזת טקסט למניעת שגיאות Serialization
+                    string rawJson = await response.Content.ReadAsStringAsync();
+
+                    if (!string.IsNullOrWhiteSpace(rawJson))
+                    {
+                        var createdUser = System.Text.Json.JsonSerializer.Deserialize<Users>(
+                            rawJson,
+                            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }
+                        );
+
+                        if (createdUser != null && createdUser.UserId > 0)
+                        {
+                            await MySession.DeleteAsync("TempUser");
+                            await MySession.SetAsync("UserObject", createdUser);
+                            Nav.NavigateTo("/dashboard");
+                            return;
+                        }
+                    }
+
+                    // גיבוי: אם השרת החזיר 200 OK אך ללא אובייקט ב-Body
+                    await MySession.DeleteAsync("TempUser");
+                    await MySession.SetAsync("UserObject", currentUser);
+                    Nav.NavigateTo("/dashboard");
+                    return;
+                }
+
+                // במידה והוחזרה שגיאה מהשרת
+                var errorDetails = await response.Content.ReadAsStringAsync();
+                errorMessage = !string.IsNullOrWhiteSpace(errorDetails)
+                    ? errorDetails
+                    : "אירעה שגיאה בשמירת הנתונים במסד הנתונים.";
+            }
+            catch (Exception ex)
+            {
+                errorMessage = "שגיאה בתקשורת מול השרת: " + ex.Message;
+            }
+        }
+    }
+}

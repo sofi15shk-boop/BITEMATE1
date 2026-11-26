@@ -1,0 +1,864 @@
+﻿@page "/admin/recipes"
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@using Models
+@using DBL
+
+@if (currentUser == null)
+{
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות מנהל מערכת...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex min-vh-100 bg-light" dir="rtl">
+
+        <!-- סרגל צדדי (Sidebar) נעול ומיושר לימין -->
+        <div class="admin-sidebar text-white d-flex flex-column justify-content-between p-4 text-end"
+             style="width: 260px; min-width: 260px; max-width: 260px; flex-shrink: 0; background-color: #1b3b2b;">
+            <div>
+                <div class="d-flex align-items-center justify-content-start gap-2 mb-5">
+                    <h4 class="fw-bold m-0 text-white">BiteMate</h4>
+                    <span class="fs-5">🍽️</span>
+                </div>
+
+                <div class="nav flex-column gap-2 p-0">
+                    <a href="/admin" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        לוח בקרה
+                    </a>
+                    <a href="/admin/catalog" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        קטלוג מצרכים
+                    </a>
+                    <a href="/admin/recipes" class="nav-link text-end text-white rounded-3 px-3 py-2 fw-bold active-link">
+                        תוכן ומתכונים
+                    </a>
+                    <a href="/user-control" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        משתמשים והרשאות
+                    </a>
+                </div>
+            </div>
+
+            <div class="text-end">
+                <button class="btn btn-link text-white-50 text-decoration-none p-0 fw-bold border-0" @onclick="HandleLogout">
+                    יציאה
+                </button>
+            </div>
+        </div>
+
+        <!-- אזור תוכן מרכזי -->
+        <div class="flex-grow-1 p-4 overflow-auto" style="min-width: 0;">
+
+            <!-- כותרת וכפתור הוספה -->
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h3 class="fw-bold text-dark m-0">תוכן ומתכונים</h3>
+                <button class="btn btn-success rounded-pill px-4 py-2 fw-bold"
+                        style="background-color: #2d6a4f; border: none;"
+                        @onclick="OpenAddModal">
+                    + מתכון חדש
+                </button>
+            </div>
+
+            <!-- סרגל סינון לפי סוג ארוחה וחיפוש -->
+            <div class="d-flex justify-content-between align-items-center mb-4 gap-3 flex-wrap">
+                <div class="d-flex gap-2 flex-wrap">
+                    <button class="btn rounded-pill px-3 py-1 fw-bold @(selectedMealType == "הכול" ? "btn-success" : "btn-outline-secondary")"
+                            style="@(selectedMealType == "הכול" ? "background-color: #2d6a4f; color: white;" : "")"
+                            @onclick='() => SetMealType("הכול")'>
+                        הכול (@allRecipes.Count)
+                    </button>
+
+                    @foreach (var mealName in mealTypeOptions)
+                    {
+                        int count = allRecipes.Count(r => string.Equals(r.MealType?.Trim(), mealName, StringComparison.OrdinalIgnoreCase));
+                        bool isSelected = selectedMealType.Equals(mealName, StringComparison.OrdinalIgnoreCase);
+                        <button class="btn rounded-pill px-3 py-1 fw-bold @(isSelected ? "btn-success" : "btn-outline-secondary")"
+                                style="@(isSelected ? "background-color: #2d6a4f; color: white;" : "")"
+                                @onclick='() => SetMealType(mealName)'>
+                            @mealName (@count)
+                        </button>
+                    }
+                </div>
+
+                <div class="position-relative" style="width: 300px;">
+                    <input type="text" class="form-control rounded-pill pe-4 ps-5 border-0 shadow-sm"
+                           placeholder="חיפוש מתכון או מצרך..." @bind="searchTerm" @bind:event="oninput" />
+                    <span class="position-absolute top-50 start-0 translate-middle-y ms-3 text-muted">🔍</span>
+                </div>
+            </div>
+
+            <!-- טבלת המתכונים -->
+            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-3">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle text-center m-0 small">
+                        <thead class="table-light text-muted border-bottom text-nowrap">
+                            <tr>
+                                <th>ID</th>
+                                <th>תמונה</th>
+                                <th class="text-start">שם המתכון</th>
+                                <th>סוג ארוחה</th>
+                                <th>מצרכים</th>
+                                <th>רמת קושי</th>
+                                <th>זמן הכנה</th>
+                                <th>דירוג</th>
+                                <th>יוצר</th>
+                                <th>פעולות</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @if (!FilteredRecipes.Any())
+                            {
+                                <tr>
+                                    <td colspan="10" class="text-center text-muted py-4">
+                                        לא נמצאו מתכונים תואמים.
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in FilteredRecipes)
+                                {
+                                    var ingCount = GetIngredientsForRecipe(item.RecipeId).Count();
+                                    <tr class="border-bottom">
+                                        <td class="text-muted fw-bold">@item.RecipeId</td>
+
+                                        <td>
+                                            @if (!string.IsNullOrWhiteSpace(item.ImageUrl))
+                                            {
+                                                <img src="@item.ImageUrl" alt="@item.Title"
+                                                     class="rounded-3 object-fit-cover border"
+                                                     style="width: 48px; height: 48px;" />
+                                            }
+                                            else
+                                            {
+                                                <div class="rounded-3 bg-light border d-inline-flex align-items-center justify-content-center"
+                                                     style="width: 48px; height: 48px;">
+                                                    🍽️
+                                                </div>
+                                            }
+                                        </td>
+
+                                        <td class="fw-bold text-dark text-start text-nowrap">
+                                            @item.Title
+                                        </td>
+
+                                        <td class="text-nowrap">
+                                            <span class="badge bg-light text-dark border">
+                                                @(string.IsNullOrWhiteSpace(item.MealType) ? "-" : item.MealType)
+                                            </span>
+                                        </td>
+
+                                        <td class="text-nowrap">
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle">
+                                                @ingCount מצרכים
+                                            </span>
+                                        </td>
+
+                                        <td class="text-nowrap">
+                                            <span class="badge @GetDifficultyBadgeClass(item.Difficulty)">
+                                                @(string.IsNullOrWhiteSpace(item.Difficulty) ? "קל" : item.Difficulty)
+                                            </span>
+                                        </td>
+
+                                        <td class="text-nowrap">
+                                            @(item.PrepTimeMinutes > 0 ? $"{item.PrepTimeMinutes} דק'" : "-")
+                                        </td>
+
+                                        <td class="text-nowrap fw-semibold">
+                                            ⭐ @item.AverageRating.ToString("0.0")
+                                        </td>
+
+                                        <td class="text-muted text-nowrap">
+                                            @GetAuthorName(item.AuthorUserId)
+                                        </td>
+
+                                        <td class="text-nowrap">
+                                            <button class="btn btn-link btn-sm text-primary text-decoration-none fw-bold me-2 p-0"
+                                                    @onclick="() => OpenViewModal(item)">
+                                                מצרכים והכנה
+                                            </button>
+                                            <button class="btn btn-link btn-sm text-success text-decoration-none fw-bold me-2 p-0"
+                                                    @onclick="() => OpenEditModal(item)">
+                                                עריכה
+                                            </button>
+                                            <button class="btn btn-link btn-sm text-danger text-decoration-none fw-bold p-0"
+                                                    @onclick="() => ConfirmDelete(item)">
+                                                מחיקה
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="text-center text-muted small">
+                מציג @FilteredRecipes.Count() מתוך @allRecipes.Count מתכונים במערכת
+            </div>
+
+        </div>
+    </div>
+}
+<!-- ========================================== -->
+<!-- פופ-אפ צפייה במתכון: מצרכים + הוראות הכנה  -->
+<!-- ========================================== -->
+@if (showViewModal && viewingItem != null)
+{
+    var recipeIngredients = GetIngredientsForRecipe(viewingItem.RecipeId).ToList();
+
+    <div class="modal-overlay" dir="rtl">
+        <div class="modal-card p-4 rounded-4 shadow-lg bg-white text-end" style="width: 100%; max-width: 600px; max-height: 90vh; overflow-y: auto;">
+
+            <div class="d-flex justify-content-between align-items-start mb-3">
+                <div>
+                    <h4 class="fw-bold text-dark m-0">@viewingItem.Title</h4>
+                    <div class="d-flex gap-2 mt-2 flex-wrap">
+                        <span class="badge bg-light text-dark border">@viewingItem.MealType</span>
+                        <span class="badge @GetDifficultyBadgeClass(viewingItem.Difficulty)">@viewingItem.Difficulty</span>
+                        <span class="badge bg-light text-dark border">⏱️ @viewingItem.PrepTimeMinutes דקות</span>
+                        <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">⭐ @viewingItem.AverageRating.ToString("0.0")</span>
+                        <span class="badge bg-light text-secondary border">👤 @GetAuthorName(viewingItem.AuthorUserId)</span>
+                    </div>
+                </div>
+                <button class="btn-close" @onclick="CloseViewModal"></button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(viewingItem.ImageUrl))
+            {
+                <div class="mb-3">
+                    <img src="@viewingItem.ImageUrl" alt="@viewingItem.Title"
+                         class="w-100 rounded-4 object-fit-cover border"
+                         style="max-height: 210px;" />
+                </div>
+            }
+
+            <!-- רשימת המצרכים הדרושים והכמות -->
+            <div class="mb-3">
+                <h6 class="fw-bold text-dark small mb-2">🛒 מצרכים דרושים (@recipeIngredients.Count)</h6>
+                @if (!recipeIngredients.Any())
+                {
+                    <div class="text-muted bg-light p-3 rounded-3 small">
+                        לא הוגדרו מצרכים למתכון זה.
+                    </div>
+                }
+                else
+                {
+                    <div class="bg-light p-3 rounded-3">
+                        <ul class="list-unstyled m-0 d-flex flex-column gap-2 small">
+                            @foreach (var ri in recipeIngredients)
+                            {
+                                <li class="d-flex justify-content-between align-items-center border-bottom pb-1">
+                                    <span class="fw-bold text-dark">• @GetIngredientName(ri.IngredientId)</span>
+                                    <span class="badge bg-white text-dark border px-2 py-1">
+                                        @ri.AmountRequired.ToString("0.##") @GetUnitDisplayName(ri.UnitId)
+                                    </span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+
+            <!-- הוראות הכנה -->
+            <div class="mb-4">
+                <h6 class="fw-bold text-dark small mb-2">👩‍🍳 אופן ההכנה</h6>
+                <div class="text-dark bg-light p-3 rounded-3 small" style="white-space: pre-line; line-height: 1.7;">
+                    @(string.IsNullOrWhiteSpace(viewingItem.Instructions) ? "לא הוזנו הוראות הכנה." : viewingItem.Instructions)
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2">
+                <button class="btn btn-outline-success rounded-pill px-4 fw-bold"
+                        style="color: #2d6a4f; border-color: #2d6a4f;"
+                        @onclick="() => { var temp = viewingItem; CloseViewModal(); OpenEditModal(temp); }">
+                    ✏️ עריכת מתכון ומצרכים
+                </button>
+                <button class="btn btn-secondary rounded-pill px-4 fw-bold" @onclick="CloseViewModal">
+                    סגירה
+                </button>
+            </div>
+
+        </div>
+    </div>
+}
+
+<!-- ========================================== -->
+<!-- פופ-אפ הוספה / עריכת מתכון ומצרכים          -->
+<!-- ========================================== -->
+@if (showFormModal)
+{
+    <div class="modal-overlay" dir="rtl">
+        <div class="modal-card p-4 rounded-4 shadow-lg bg-white text-end" style="width: 100%; max-width: 640px; max-height: 92vh; overflow-y: auto;">
+
+            <h4 class="fw-bold text-center text-dark mb-4">
+                @(isEditMode ? "עריכת מתכון ומצרכים" : "מתכון חדש")
+            </h4>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-7">
+                    <label class="form-label fw-bold small text-dark">שם המתכון</label>
+                    <input type="text" class="form-control rounded-3 py-2" placeholder="שקשוקה ביתית אסלית" @bind="editingItem.Title" />
+                </div>
+
+                <div class="col-md-5">
+                    <label class="form-label fw-bold small text-dark">סוג ארוחה</label>
+                    <select class="form-select rounded-3 py-2" @bind="editingItem.MealType">
+                        <option value="">בחר סוג ארוחה...</option>
+                        @foreach (var mealName in mealTypeOptions)
+                        {
+                            <option value="@mealName">@mealName</option>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(editingItem.MealType) &&
+                             !mealTypeOptions.Contains(editingItem.MealType.Trim()))
+                        {
+                            <option value="@editingItem.MealType">@editingItem.MealType</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div class="row g-2 mb-3">
+                <div class="col-4">
+                    <label class="form-label fw-bold small text-dark">זמן הכנה (דק')</label>
+                    <input type="number" min="0" class="form-control rounded-3" @bind="editingItem.PrepTimeMinutes" />
+                </div>
+
+                <div class="col-4">
+                    <label class="form-label fw-bold small text-dark">רמת קושי</label>
+                    <select class="form-select rounded-3" @bind="editingItem.Difficulty">
+                        <option value="קל">קל</option>
+                        <option value="בינוני">בינוני</option>
+                        <option value="קשה">קשה</option>
+                    </select>
+                </div>
+
+                <div class="col-4">
+                    <label class="form-label fw-bold small text-dark">דירוג ממוצע</label>
+                    <input type="number" step="0.1" min="0" max="5" class="form-control rounded-3" @bind="editingItem.AverageRating" />
+                </div>
+            </div>
+
+            <!-- ניהול מצרכים למתכון -->
+            <div class="mb-3 bg-light p-3 rounded-3 border">
+                <label class="form-label fw-bold small text-dark mb-2">🛒 מצרכים דרושים למתכון</label>
+
+                <div class="row g-2 mb-2">
+                    <div class="col-5">
+                        <select class="form-select form-select-sm rounded-3" @bind="newIngredientId">
+                            <option value="0">בחר מצרך מהקטלוג...</option>
+                            @foreach (var ing in allIngredients.Where(i => i.IsApproved).OrderBy(i => i.Name))
+                            {
+                                <option value="@ing.IngredientId">@ing.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-2">
+                        <input type="number" step="0.1" min="0.1" class="form-control form-control-sm rounded-3"
+                               placeholder="כמות" @bind="newAmountRequired" />
+                    </div>
+                    <div class="col-3">
+                        <select class="form-select form-select-sm rounded-3" @bind="newUnitId">
+                            <option value="0">יחידת מידה...</option>
+                            @foreach (var u in allUnits)
+                            {
+                                <option value="@u.UnitId">@GetUnitDisplayName(u.UnitId)</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-2">
+                        <button type="button" class="btn btn-success btn-sm w-100 rounded-3 fw-bold"
+                                style="background-color: #2d6a4f; border: none;"
+                                @onclick="AddIngredientToEditingList">
+                            + הוסף
+                        </button>
+                    </div>
+                </div>
+
+                @if (editingRecipeIngredients.Any())
+                {
+                    <div class="d-flex flex-column gap-1 mt-2">
+                        @foreach (var ri in editingRecipeIngredients)
+                        {
+                            <div class="d-flex justify-content-between align-items-center bg-white px-3 py-1 rounded-3 border small">
+                                <span>
+                                    <strong>@GetIngredientName(ri.IngredientId)</strong> — @ri.AmountRequired.ToString("0.##") @GetUnitDisplayName(ri.UnitId)
+                                </span>
+                                <button type="button" class="btn btn-link btn-sm text-danger text-decoration-none p-0 fw-bold"
+                                        @onclick="() => RemoveIngredientFromEditingList(ri)">
+                                    ✕
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <div class="text-muted extra-small mt-1" style="font-size: 0.78rem;">
+                        עדיין לא נוספו מצרכים למתכון זה.
+                    </div>
+                }
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label fw-bold small text-dark">אופן ההכנה</label>
+                <textarea class="form-control rounded-3" rows="4" placeholder="1. קוצצים... 2. מחממים..." @bind="editingItem.Instructions"></textarea>
+            </div>
+
+            <div class="mb-4">
+                <label class="form-label fw-bold small text-dark">קישור לתמונה (ImageUrl)</label>
+                <input type="text" class="form-control rounded-3 py-2" placeholder="https://images.unsplash.com/..." @bind="editingItem.ImageUrl" />
+            </div>
+
+            <div class="d-flex gap-2">
+                <button class="btn btn-success flex-grow-1 rounded-pill py-2 fw-bold"
+                        style="background-color: #2d6a4f; border: none;"
+                        @onclick="SaveRecipe">
+                    שמירה
+                </button>
+                <button class="btn btn-outline-success flex-grow-1 rounded-pill py-2 fw-bold"
+                        style="color: #2d6a4f; border-color: #2d6a4f;"
+                        @onclick="CloseFormModal">
+                    ביטול
+                </button>
+            </div>
+
+        </div>
+    </div>
+}
+<!-- ========================================== -->
+<!-- פופ-אפ אישור מחיקה                         -->
+<!-- ========================================== -->
+@if (showDeleteModal)
+{
+    <div class="modal-overlay" dir="rtl">
+        <div class="modal-card p-4 rounded-4 shadow-lg bg-white text-center" style="width: 100%; max-width: 380px;">
+            <div class="fs-1 mb-2">🗑️</div>
+            <h5 class="fw-bold text-dark mb-2">מחיקת מתכון</h5>
+            <p class="text-muted small mb-4">האם למחוק לצמיתות את <strong>@itemToDelete?.Title</strong>?</p>
+            <div class="d-flex gap-2">
+                <button class="btn btn-danger flex-grow-1 rounded-pill py-2 fw-bold" @onclick="ExecuteDelete">
+                    מחיקה
+                </button>
+                <button class="btn btn-outline-secondary flex-grow-1 rounded-pill py-2 fw-bold" @onclick="CloseDeleteModal">
+                    ביטול
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .active-link {
+        background-color: #2d6a4f !important;
+        color: #ffffff !important;
+    }
+
+    .sidebar-hover:hover {
+        background-color: rgba(255, 255, 255, 0.1);
+        color: #ffffff !important;
+    }
+
+    .modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-color: rgba(0, 0, 0, 0.45);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 2000;
+        backdrop-filter: blur(2px);
+    }
+</style>
+
+@code {
+    private Users currentUser;
+    private string searchTerm = "";
+    private string selectedMealType = "הכול";
+
+    private List<Recipes> allRecipes = new();
+    private List<Ingredients> allIngredients = new();
+    private List<Recipe_Ingredients> allRecipeIngredients = new();
+    private List<Units> allUnits = new();
+    private List<Users> allUsers = new();
+
+    // מצבי פופ-אפ
+    private bool showViewModal = false;
+    private Recipes viewingItem;
+
+    private bool showFormModal = false;
+    private bool isEditMode = false;
+    private Recipes editingItem = new();
+    private List<Recipe_Ingredients> originalRecipeIngredients = new();
+    private List<Recipe_Ingredients> editingRecipeIngredients = new();
+
+    // שדות להוספת מצרך בטופס
+    private int newIngredientId = 0;
+    private double newAmountRequired = 1;
+    private int newUnitId = 8; // ברירת מחדל: Piece (יחידות)
+
+    private bool showDeleteModal = false;
+    private Recipes itemToDelete;
+
+    private readonly List<string> mealTypeOptions = new()
+    {
+        "בוקר",
+        "צהריים",
+        "ערב",
+        "נשנוש מתוק",
+        "נשנוש מלוח"
+    };
+
+    private IEnumerable<Recipes> FilteredRecipes =>
+        allRecipes.Where(item =>
+        {
+            string title = item.Title ?? "";
+            string instructions = item.Instructions ?? "";
+            string mealType = (item.MealType ?? "").Trim();
+
+            bool matchesMealType = selectedMealType == "הכול" ||
+                                   mealType.Equals(selectedMealType, StringComparison.OrdinalIgnoreCase);
+
+            bool matchesSearch = string.IsNullOrWhiteSpace(searchTerm) ||
+                                 title.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                                 instructions.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+                                 GetIngredientsForRecipe(item.RecipeId).Any(ri =>
+                                     GetIngredientName(ri.IngredientId).Contains(searchTerm, StringComparison.OrdinalIgnoreCase));
+
+            return matchesMealType && matchesSearch;
+        });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var result = await MySession.GetAsync<Users>("UserObject");
+
+                if (result.Success && result.Value != null)
+                {
+                    if (!string.Equals(result.Value.Role, "SystemAdmin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Nav.NavigateTo("/dashboard");
+                        return;
+                    }
+
+                    currentUser = result.Value;
+                    await LoadAllData();
+                }
+                else
+                {
+                    Nav.NavigateTo("/");
+                }
+            }
+            catch
+            {
+                Nav.NavigateTo("/");
+            }
+        }
+    }
+
+    private async Task LoadAllData()
+    {
+        try
+        {
+            RecipesDB recipesDb = new RecipesDB();
+            allRecipes = await recipesDb.GetAllAsync();
+
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            allIngredients = await ingredientsDb.GetAllAsync();
+
+            Recipe_IngredientsDB riDb = new Recipe_IngredientsDB();
+            allRecipeIngredients = await riDb.GetAllAsync();
+
+            UnitsDB unitsDb = new UnitsDB();
+            allUnits = await unitsDb.GetAllAsync();
+
+            UsersDB usersDb = new UsersDB();
+            allUsers = await usersDb.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading recipes data: {ex.Message}");
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private IEnumerable<Recipe_Ingredients> GetIngredientsForRecipe(int recipeId)
+    {
+        return allRecipeIngredients.Where(ri => ri.RecipeId == recipeId);
+    }
+
+    private string GetIngredientName(int ingredientId)
+    {
+        var ing = allIngredients.FirstOrDefault(i => i.IngredientId == ingredientId);
+        return ing != null ? ing.Name : $"מצרך #{ingredientId}";
+    }
+
+    private string GetAuthorName(int authorUserId)
+    {
+        var user = allUsers.FirstOrDefault(u => u.UserId == authorUserId);
+        return user != null ? user.Name : $"משתמש #{authorUserId}";
+    }
+
+    private string GetUnitDisplayName(int? unitId)
+    {
+        if (!unitId.HasValue || unitId.Value <= 0)
+            return "";
+
+        var unit = allUnits.FirstOrDefault(u => u.UnitId == unitId.Value);
+        if (unit == null)
+            return "";
+
+        return unit.UnitName?.Trim() switch
+        {
+            "Cup" => "כוס",
+            "Tablespoon" => "כף",
+            "Teaspoon" => "כפית",
+            "Gram" => "גרם",
+            "Kg" => "ק\"ג",
+            "Ml" => "מ\"ל",
+            "Liter" => "ליטר",
+            "Piece" => "יחידות",
+            "Pinch" => "קורט",
+            _ => unit.UnitName
+        };
+    }
+
+    private void SetMealType(string mealType)
+    {
+        selectedMealType = mealType;
+    }
+
+    private string GetDifficultyBadgeClass(string difficulty)
+    {
+        return difficulty?.Trim() switch
+        {
+            "קל" => "bg-success-subtle text-success border border-success-subtle",
+            "בינוני" => "bg-warning-subtle text-warning-emphasis border border-warning-subtle",
+            "קשה" => "bg-danger-subtle text-danger border border-danger-subtle",
+            _ => "bg-light text-dark border"
+        };
+    }
+
+    private void OpenViewModal(Recipes item)
+    {
+        viewingItem = item;
+        showViewModal = true;
+    }
+
+    private void CloseViewModal()
+    {
+        showViewModal = false;
+        viewingItem = null;
+    }
+
+    private void OpenAddModal()
+    {
+        isEditMode = false;
+        editingItem = new Recipes
+        {
+            Difficulty = "קל",
+            PrepTimeMinutes = 20,
+            AverageRating = 5.0f,
+            AuthorUserId = currentUser?.UserId ?? 5
+        };
+        originalRecipeIngredients = new List<Recipe_Ingredients>();
+        editingRecipeIngredients = new List<Recipe_Ingredients>();
+        ResetNewIngredientInputs();
+        showFormModal = true;
+    }
+
+    private void OpenEditModal(Recipes item)
+    {
+        isEditMode = true;
+        editingItem = new Recipes
+        {
+            RecipeId = item.RecipeId,
+            AuthorUserId = item.AuthorUserId,
+            Title = item.Title,
+            MealType = item.MealType,
+            Difficulty = item.Difficulty,
+            PrepTimeMinutes = item.PrepTimeMinutes,
+            Instructions = item.Instructions,
+            AverageRating = item.AverageRating,
+            ImageUrl = item.ImageUrl
+        };
+
+        var currentList = GetIngredientsForRecipe(item.RecipeId).ToList();
+
+        originalRecipeIngredients = currentList
+            .Select(ri => new Recipe_Ingredients
+            {
+                RecipeId = ri.RecipeId,
+                IngredientId = ri.IngredientId,
+                AmountRequired = ri.AmountRequired,
+                UnitId = ri.UnitId
+            })
+            .ToList();
+
+        editingRecipeIngredients = currentList
+            .Select(ri => new Recipe_Ingredients
+            {
+                RecipeId = ri.RecipeId,
+                IngredientId = ri.IngredientId,
+                AmountRequired = ri.AmountRequired,
+                UnitId = ri.UnitId
+            })
+            .ToList();
+
+        ResetNewIngredientInputs();
+        showFormModal = true;
+    }
+
+    private void ResetNewIngredientInputs()
+    {
+        newIngredientId = 0;
+        newAmountRequired = 1;
+        newUnitId = 8;
+    }
+    private void AddIngredientToEditingList()
+    {
+        if (newIngredientId <= 0 || newAmountRequired <= 0)
+            return;
+
+        var existing = editingRecipeIngredients.FirstOrDefault(x => x.IngredientId == newIngredientId);
+        if (existing != null)
+        {
+            existing.AmountRequired = newAmountRequired;
+            existing.UnitId = newUnitId > 0 ? newUnitId : null;
+        }
+        else
+        {
+            editingRecipeIngredients.Add(new Recipe_Ingredients
+            {
+                IngredientId = newIngredientId,
+                AmountRequired = newAmountRequired,
+                UnitId = newUnitId > 0 ? newUnitId : null
+            });
+        }
+
+        ResetNewIngredientInputs();
+    }
+
+    private void RemoveIngredientFromEditingList(Recipe_Ingredients item)
+    {
+        editingRecipeIngredients.Remove(item);
+    }
+
+    private void CloseFormModal()
+    {
+        showFormModal = false;
+    }
+
+    private async Task SaveRecipe()
+    {
+        if (string.IsNullOrWhiteSpace(editingItem.Title))
+            return;
+
+        try
+        {
+            RecipesDB recipesDb = new RecipesDB();
+            Recipe_IngredientsDB riDb = new Recipe_IngredientsDB();
+
+            if (isEditMode)
+            {
+                await recipesDb.UpdateAsync(editingItem);
+                int savedRecipeId = editingItem.RecipeId;
+
+                foreach (var oldRi in originalRecipeIngredients)
+                {
+                    if (!editingRecipeIngredients.Any(x => x.IngredientId == oldRi.IngredientId))
+                    {
+                        await riDb.DeleteAsync(oldRi);
+                    }
+                }
+
+                foreach (var ri in editingRecipeIngredients)
+                {
+                    ri.RecipeId = savedRecipeId;
+                    if (originalRecipeIngredients.Any(x => x.IngredientId == ri.IngredientId))
+                    {
+                        await riDb.UpdateAsync(ri);
+                    }
+                    else
+                    {
+                        await riDb.InsertGetObjAsync(ri);
+                    }
+                }
+            }
+            else
+            {
+                var inserted = await recipesDb.InsertGetObjAsync(editingItem);
+                if (inserted != null && inserted.RecipeId > 0)
+                {
+                    foreach (var ri in editingRecipeIngredients)
+                    {
+                        ri.RecipeId = inserted.RecipeId;
+                        await riDb.InsertGetObjAsync(ri);
+                    }
+                }
+            }
+
+            showFormModal = false;
+            await LoadAllData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving recipe: {ex.Message}");
+        }
+    }
+
+    private void ConfirmDelete(Recipes item)
+    {
+        itemToDelete = item;
+        showDeleteModal = true;
+    }
+
+    private void CloseDeleteModal()
+    {
+        showDeleteModal = false;
+        itemToDelete = null;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (itemToDelete == null) return;
+
+        try
+        {
+            Recipe_IngredientsDB riDb = new Recipe_IngredientsDB();
+            foreach (var ri in GetIngredientsForRecipe(itemToDelete.RecipeId).ToList())
+            {
+                await riDb.DeleteAsync(ri);
+            }
+
+            RecipesDB recipesDb = new RecipesDB();
+            await recipesDb.DeleteAsync(itemToDelete);
+
+            showDeleteModal = false;
+            itemToDelete = null;
+            await LoadAllData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting recipe: {ex.Message}");
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        await MySession.DeleteAsync("UserObject");
+        Nav.NavigateTo("/");
+    }
+}

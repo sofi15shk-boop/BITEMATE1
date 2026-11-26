@@ -1,0 +1,1092 @@
+﻿@page "/dashboard"
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@inject HttpClient http
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@using Models
+@using DBL
+
+@if (currentUser == null)
+{
+    <!-- הודעת טעינה עד לסיום בדיקת הסשן -->
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות גישה...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex justify-content-center min-vh-100 bg-light position-relative" dir="rtl">
+        <div class="card border-0 shadow-lg p-4 rounded-4 w-100 d-flex flex-column justify-content-between" style="max-width: 420px; min-height: 100vh;">
+
+            <!-- חלק עליון: לוגו, תפריט המבורגר ומשק בית -->
+            <div>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h3 class="fw-bold text-success m-0">BiteMate 🍽️</h3>
+                    <button class="btn btn-light rounded-circle p-2 shadow-sm border-0" @onclick="ToggleMenu">
+                        <span class="fs-5">☰</span>
+                    </button>
+                </div>
+
+                <!-- ברכה אישית -->
+                <div class="text-center my-2">
+                    <h4 class="fw-bold text-dark m-0">שלום @(currentUser.Name ?? "אורח"), מה אוכלים היום?</h4>
+                </div>
+
+                <!-- תגיות רגישויות והעדפות של המשתמש (אם קיימות) -->
+                @if (GetUserRestrictionsList().Any() || GetUserPreferencesList().Any())
+                {
+                    <div class="d-flex flex-wrap justify-content-center gap-1 my-2">
+                        @foreach (var r in GetUserRestrictionsList())
+                        {
+                            <span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.7rem;">
+                                ⚠️ ללא @TranslateRestriction(r)
+                            </span>
+                        }
+                        @foreach (var p in GetUserPreferencesList())
+                        {
+                            <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle" style="font-size: 0.7rem;">
+                                ✨ @TranslatePreference(p)
+                            </span>
+                        }
+                    </div>
+                }
+
+                <!-- בחירת סוג ארוחה -->
+                <div class="mb-3">
+                    <label class="fw-bold text-dark small mb-2 d-block text-center text-muted">איזו ארוחה?</label>
+                    <div class="d-flex flex-wrap justify-content-center gap-2">
+
+                        <button type="button"
+                                class="btn btn-sm rounded-pill px-3 py-2 border transition-all @(selectedMeal == "breakfast" ? "btn-success fw-bold text-white" : "btn-outline-secondary bg-white text-dark")"
+                                @onclick='() => selectedMeal = "breakfast"'>
+                            🥣 ארוחת בוקר
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm rounded-pill px-3 py-2 border transition-all @(selectedMeal == "lunch" ? "btn-success fw-bold text-white" : "btn-outline-secondary bg-white text-dark")"
+                                @onclick='() => selectedMeal = "lunch"'>
+                            🥗 ארוחת צהריים
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm rounded-pill px-3 py-2 border transition-all @(selectedMeal == "dinner" ? "btn-success fw-bold text-white" : "btn-outline-secondary bg-white text-dark")"
+                                @onclick='() => selectedMeal = "dinner"'>
+                            🍝 ארוחת ערב
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm rounded-pill px-3 py-2 border transition-all @(selectedMeal == "sweet" ? "btn-success fw-bold text-white" : "btn-outline-secondary bg-white text-dark")"
+                                @onclick='() => selectedMeal = "sweet"'>
+                            🍫 נשנוש מתוק
+                        </button>
+
+                        <button type="button"
+                                class="btn btn-sm rounded-pill px-3 py-2 border transition-all @(selectedMeal == "salty" ? "btn-success fw-bold text-white" : "btn-outline-secondary bg-white text-dark")"
+                                @onclick='() => selectedMeal = "salty"'>
+                            🥨 נשנוש מלוח
+                        </button>
+
+                    </div>
+                </div>
+
+                <!-- בחירת רמת קושי -->
+                <div class="mb-3">
+                    <label class="fw-bold text-dark small mb-2 d-block text-center text-muted">רמת קושי</label>
+                    <div class="row g-2 text-center">
+                        <div class="col-4">
+                            <div class="card p-2 rounded-3 border cursor-pointer transition-all @(selectedDifficulty == "easy" ? "border-success bg-success-subtle text-success fw-bold" : "border-light-subtle bg-white text-dark")"
+                                 @onclick='() => selectedDifficulty = "easy"'>
+                                <div class="fw-bold">קל</div>
+                                <div class="text-muted small" style="font-size: 0.7rem;">עד 15 ד'</div>
+                            </div>
+                        </div>
+
+                        <div class="col-4">
+                            <div class="card p-2 rounded-3 border cursor-pointer transition-all @(selectedDifficulty == "medium" ? "border-success bg-success-subtle text-success fw-bold" : "border-light-subtle bg-white text-dark")"
+                                 @onclick='() => selectedDifficulty = "medium"'>
+                                <div class="fw-bold">בינוני</div>
+                                <div class="text-muted small" style="font-size: 0.7rem;">עד 30 ד'</div>
+                            </div>
+                        </div>
+
+                        <div class="col-4">
+                            <div class="card p-2 rounded-3 border cursor-pointer transition-all @(selectedDifficulty == "hard" ? "border-success bg-success-subtle text-success fw-bold" : "border-light-subtle bg-white text-dark")"
+                                 @onclick='() => selectedDifficulty = "hard"'>
+                                <div class="fw-bold">מורכב</div>
+                                <div class="text-muted small" style="font-size: 0.7rem;">30 ד' ומעלה</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- חלק תחתון: כפתור הפעלת המצלמה וכפתור הצעת מצרך -->
+            <div class="text-center mt-auto pb-2">
+                <div class="mb-2">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1" style="font-size: 0.75rem;">
+                        ✨ @MatchingRecipesCount מתכונים במערכת תואמים לבחירה שלך
+                    </span>
+                </div>
+
+                <p class="text-muted small mb-2" style="font-size: 0.75rem;">כוונו את המצלמה למקרר או למזווה</p>
+
+                <button class="btn btn-success w-100 py-3 rounded-4 fw-bold fs-6 shadow d-flex align-items-center justify-content-center gap-2 mb-2"
+                        style="background-color: #2d6a4f; border: none;"
+                        @onclick="OpenScanner">
+                    <span>📷</span>
+                    <span>מצא לי מתכון</span>
+                </button>
+
+                <!-- כפתור הגשת בקשת מצרך חדש -->
+                <button class="btn btn-link text-decoration-none text-success small fw-bold p-0 border-0" @onclick="OpenRequestModal">
+                    💡 לא מצאת מצרך? הצע מצרך חדש
+                </button>
+            </div>
+
+        </div>
+
+        <!-- ========================================== -->
+        <!-- רכיב התפריט הצדדי (Drawer)                 -->
+        <!-- ========================================== -->
+        <SideMenu @bind-IsOpen="isSideMenuOpen" />
+
+        <!-- ========================================== -->
+        <!-- overlay של מסך הסורק בלייב (כאשר מופעל)    -->
+        <!-- ========================================== -->
+        @if (isScanning)
+        {
+            <div class="position-fixed top-0 start-0 w-100 h-100 bg-dark d-flex flex-column justify-content-between p-3 text-white" style="z-index: 1050;">
+
+                <!-- סרגל עליון בסורק -->
+                <div class="d-flex justify-content-between align-items-center pt-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="spinner-grow spinner-grow-sm text-danger" role="status"></span>
+                        <span class="fw-bold small">סורק בלייב</span>
+                    </div>
+                    <button class="btn text-white fs-4 p-0 border-0" @onclick="CloseScanner">✕</button>
+                </div>
+
+                <!-- אזור סריקת המצלמה -->
+                <div class="my-auto text-center border border-2 border-dashed border-light-subtle rounded-4 p-4 position-relative" style="min-height: 280px;">
+                    <span class="badge bg-dark-subtle text-white border border-light rounded-pill mb-2">כוונו למקרר ופתחו את הדלת</span>
+
+                    @if (currentHousehold != null && InStockItems.Any())
+                    {
+                        <div class="text-white-50 extra-small mb-3" style="font-size: 0.75rem;">
+                            שולב אוטומטית עם המזווה של @currentHousehold.HouseholdName
+                        </div>
+                    }
+
+                    <!-- תגיות מוצרים שזוהו בזמן אמת -->
+                    <div class="d-flex flex-wrap justify-content-center gap-2 mt-3">
+                        @foreach (var item in detectedIngredients)
+                        {
+                            <span class="badge bg-success py-2 px-3 rounded-pill fs-7 cursor-pointer"
+                                  title="לחץ להסרה"
+                                  @onclick="() => RemoveDetectedIngredient(item)">
+                                @item.Name ✓
+                            </span>
+                        }
+                    </div>
+
+                    <!-- הוספה ידנית מהירה בתוך הסורק -->
+                    <div class="d-flex justify-content-center gap-2 mt-4 mx-auto" style="max-width: 310px;">
+                        <select class="form-select form-select-sm rounded-pill text-dark" @bind="manualScanIngredientId">
+                            <option value="0">+ הוסף מצרך ידנית...</option>
+                            @foreach (var ing in allApprovedIngredients.OrderBy(i => i.Name))
+                            {
+                                <option value="@ing.IngredientId">@ing.Name</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-light btn-sm rounded-pill px-3 fw-bold text-success"
+                                @onclick="AddManualIngredientToScan">
+                            הוסף
+                        </button>
+                    </div>
+                </div>
+
+                <!-- כרטיסיית סיכום תחתונה בסורק -->
+                <div class="bg-white text-dark rounded-4 p-3 shadow-lg text-center">
+                    <h6 class="fw-bold mb-2">זוהו @detectedIngredients.Count מצרכים</h6>
+
+                    <div class="d-flex justify-content-center flex-wrap gap-2 mb-3">
+                        @foreach (var item in detectedIngredients.Take(3))
+                        {
+                            <span class="badge bg-light text-dark border px-2 py-1">@item.Name</span>
+                        }
+                        @if (detectedIngredients.Count > 3)
+                        {
+                            <span class="badge bg-secondary text-white px-2 py-1">+@(detectedIngredients.Count - 3)</span>
+                        }
+                    </div>
+
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <button class="btn btn-outline-secondary w-100 py-2 rounded-3 fw-bold small" @onclick="ResetScanner">
+                                סרוק שוב
+                            </button>
+                        </div>
+                        <div class="col-6">
+                            <button class="btn btn-success w-100 py-2 rounded-3 fw-bold small" style="background-color: #2d6a4f;" @onclick="GoToRecipes">
+                                הצג מתכונים
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (currentHousehold != null && detectedIngredients.Any())
+                    {
+                        <button type="button"
+                                class="btn btn-outline-success btn-sm w-100 py-1 rounded-3 fw-bold mb-2"
+                                style="color: #2d6a4f; border-color: #2d6a4f; font-size: 0.78rem;"
+                                @onclick="SyncScannedToHouseholdPantry">
+                            @(scanSavedToPantry ? "✓ נשמר במזווה הבית!" : "📥 שמור מצרכים שזוהו למזווה הבית")
+                        </button>
+                    }
+
+                    <button class="btn btn-link text-decoration-none text-success extra-small fw-bold p-0 border-0" @onclick="OpenRequestModalFromScanner">
+                        💡 מצרך לא זוהה? לחץ להצעת מצרך חדש
+                    </button>
+                </div>
+
+            </div>
+        }
+
+        <!-- ========================================== -->
+        <!-- פופ-אפ ניהול מזווה ורשימת קניות של הבית    -->
+        <!-- ========================================== -->
+        @if (showHouseholdModal && currentHousehold != null)
+        {
+            <div class="modal-overlay" dir="rtl">
+                <div class="modal-card p-4 rounded-4 shadow-lg bg-white text-end" style="width: 100%; max-width: 400px; max-height: 88vh; overflow-y: auto; z-index: 2100;">
+
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            <h5 class="fw-bold text-dark m-0">🏡 @currentHousehold.HouseholdName</h5>
+                            <span class="text-muted small">קוד הצטרפות: <strong>@currentHousehold.JoinCode</strong></span>
+                        </div>
+                        <button class="btn-close" @onclick="CloseHouseholdModal"></button>
+                    </div>
+
+                    <!-- לשוניות מזווה / רשימת קניות -->
+                    <div class="d-flex gap-2 mb-3">
+                        <button type="button"
+                                class="btn btn-sm flex-grow-1 rounded-pill fw-bold @(householdTab == "pantry" ? "btn-success" : "btn-outline-secondary")"
+                                style="@(householdTab == "pantry" ? "background-color: #2d6a4f; border: none;" : "")"
+                                @onclick='() => householdTab = "pantry"'>
+                            🥬 במזווה (@InStockItems.Count())
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm flex-grow-1 rounded-pill fw-bold @(householdTab == "shopping" ? "btn-success" : "btn-outline-secondary")"
+                                style="@(householdTab == "shopping" ? "background-color: #2d6a4f; border: none;" : "")"
+                                @onclick='() => householdTab = "shopping"'>
+                            🛒 רשימת קניות (@ShoppingListItems.Count())
+                        </button>
+                    </div>
+
+                    <!-- הוספת מצרך מהירה למזווה או לרשימת קניות -->
+                    <div class="bg-light p-2 rounded-3 border mb-3">
+                        <div class="row g-1">
+                            <div class="col-6">
+                                <select class="form-select form-select-sm rounded-3" @bind="pantryAddIngredientId">
+                                    <option value="0">בחר מצרך...</option>
+                                    @foreach (var ing in allApprovedIngredients.OrderBy(i => i.Name))
+                                    {
+                                        <option value="@ing.IngredientId">@ing.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-3">
+                                <input type="number" step="0.5" min="0.5" class="form-control form-control-sm rounded-3"
+                                       placeholder="כמות" @bind="pantryAddQuantity" />
+                            </div>
+                            <div class="col-3">
+                                <button type="button" class="btn btn-success btn-sm w-100 rounded-3 fw-bold"
+                                        style="background-color: #2d6a4f; border: none;"
+                                        @onclick="AddItemToHousehold">
+                                    + הוסף
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (householdTab == "pantry")
+                    {
+                        @if (!InStockItems.Any())
+                        {
+                            <p class="text-muted text-center small py-3">המזווה ריק כרגע. הוסיפי מצרכים למעלה או דרך הסורק.</p>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2 mb-3">
+                                @foreach (var item in InStockItems)
+                                {
+                                    <div class="d-flex justify-content-between align-items-center bg-light px-3 py-2 rounded-3 border small">
+                                        <div>
+                                            <div class="fw-bold text-dark">@GetIngredientName(item.IngredientId)</div>
+                                            <div class="text-muted" style="font-size: 0.72rem;">כמות: @item.Quantity.ToString("0.##")</div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1">
+                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold"
+                                                    @onclick="() => ChangeInventoryQuantity(item, 1)">
+                                                +
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold"
+                                                    @onclick="() => ChangeInventoryQuantity(item, -1)">
+                                                -
+                                            </button>
+                                            <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark fw-bold"
+                                                    title="העבר לרשימת קניות"
+                                                    @onclick="() => MoveToShoppingList(item)">
+                                                🛒
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        @if (!ShoppingListItems.Any())
+                        {
+                            <p class="text-muted text-center small py-3">רשימת הקניות ריקה 🎉</p>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2 mb-3">
+                                @foreach (var item in ShoppingListItems)
+                                {
+                                    <div class="d-flex justify-content-between align-items-center bg-light px-3 py-2 rounded-3 border small">
+                                        <span class="fw-bold text-dark">@GetIngredientName(item.IngredientId)</span>
+                                        <div class="d-flex gap-1">
+                                            <button type="button" class="btn btn-success btn-sm rounded-pill px-3 py-0 fw-bold"
+                                                    style="background-color: #2d6a4f; border: none;"
+                                                    @onclick="() => MarkAsPurchased(item)">
+                                                ✓ נקנה
+                                            </button>
+                                            <button type="button" class="btn btn-link btn-sm text-danger text-decoration-none p-0 px-1 fw-bold"
+                                                    @onclick="() => RemoveInventoryRow(item)">
+                                                ✕
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+
+                    <button class="btn btn-secondary rounded-pill w-100 py-2 fw-bold" @onclick="CloseHouseholdModal">
+                        סגירה
+                    </button>
+
+                </div>
+            </div>
+        }
+
+        <!-- ========================================== -->
+        <!-- פופ-אפ להצעת מצרך חדש לבדיקת אדמין          -->
+        <!-- ========================================== -->
+        @if (showRequestModal)
+        {
+            <div class="modal-overlay" dir="rtl">
+                <div class="modal-card p-4 rounded-4 shadow-lg bg-white" style="width: 100%; max-width: 380px; z-index: 2100;">
+
+                    @if (isSubmitted)
+                    {
+                        <!-- הודעת אישור מותאמת אישית לאחר שליחה -->
+                        <div class="text-center py-3">
+                            <div class="fs-1 mb-2">🎉</div>
+                            <h5 class="fw-bold text-dark mb-2">תודה על ההצעה!</h5>
+                            <p class="text-muted small mb-4" style="line-height: 1.5;">
+                                הבקשה להוספת <strong>"@submittedIngredientName"</strong> נשלחה בהצלחה! <br />
+                                צוות המערכת יבדוק ויאשר את המצרך בהקדם.
+                            </p>
+                            <button class="btn btn-success rounded-pill px-4 py-2 fw-bold w-100"
+                                    style="background-color: #2d6a4f; border: none;"
+                                    @onclick="CloseRequestModal">
+                                הבנתי, תודה!
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <h5 class="fw-bold text-center text-dark mb-2">הצעת מצרך חדש 💡</h5>
+                        <p class="text-muted text-center small mb-3" style="font-size: 0.82rem;">
+                            המצרך יישלח לבדיקת מנהל המערכת ויופיע בתוצאות החיפוש לאחר אישורו.
+                        </p>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small text-dark">שם המצרך <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control rounded-3 py-2" placeholder="למשל: קמח כוסמין" @bind="newIngredient.Name" />
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold small text-dark">קטגוריה</label>
+                            <select class="form-select rounded-3 py-2" @bind="newIngredient.Category">
+                                <option value="">בחר קטגוריה...</option>
+                                <option value="ירקות">ירקות</option>
+                                <option value="פירות">פירות</option>
+                                <option value="מוצרי חלב">מוצרי חלב</option>
+                                <option value="דגנים">דגנים</option>
+                                <option value="בשר ודגים">בשר ודגים</option>
+                                <option value="מזווה">מזווה</option>
+                                <option value="תבלינים">תבלינים</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label fw-bold small text-dark">ערך קלורי (ל-100 גרם)</label>
+                            <input type="number" class="form-control rounded-3 py-2" placeholder="100" @bind="newIngredient.Calories" />
+                        </div>
+
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-success flex-grow-1 rounded-pill py-2 fw-bold"
+                                    style="background-color: #2d6a4f; border: none;"
+                                    @onclick="SubmitUserRequest">
+                                שליחת בקשה
+                            </button>
+                            <button class="btn btn-outline-secondary flex-grow-1 rounded-pill py-2 fw-bold"
+                                    @onclick="CloseRequestModal">
+                                ביטול
+                            </button>
+                        </div>
+                    }
+
+                </div>
+            </div>
+        }
+
+    </div>
+}
+
+<style>
+    .modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-color: rgba(0, 0, 0, 0.5);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 2000;
+        backdrop-filter: blur(3px);
+    }
+
+    .cursor-pointer {
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    private Users currentUser;
+    private Households currentHousehold;
+    private string submittedIngredientName = "";
+
+    // מצבי בחירות בדף
+    private string selectedMeal = "lunch";
+    private string selectedDifficulty = "easy";
+
+    // נתונים מהמסד
+    private List<Ingredients> allApprovedIngredients = new();
+    private List<Household_Inventory> householdInventory = new();
+    private List<Recipes> allRecipes = new();
+    private List<Recipe_Ingredients> allRecipeIngredients = new();
+
+    // ניהול משק בית
+    private string joinCodeInput = "";
+    private string newHouseholdNameInput = "";
+    private string householdMessage = "";
+    private bool showHouseholdModal = false;
+    private string householdTab = "pantry";
+    private int pantryAddIngredientId = 0;
+    private float pantryAddQuantity = 1;
+
+    // מצב התפריט הצדדי
+    private bool isSideMenuOpen = false;
+
+    // מצב סורק המצלמה
+    private bool isScanning = false;
+    private List<Ingredients> detectedIngredients = new();
+    private int manualScanIngredientId = 0;
+    private bool scanSavedToPantry = false;
+
+    // מצב פופ-אפ הצעת מצרך
+    private bool showRequestModal = false;
+    private bool isSubmitted = false;
+    private Ingredients newIngredient = new Ingredients();
+
+    private IEnumerable<Household_Inventory> InStockItems =>
+        householdInventory.Where(i => i.Quantity > 0);
+
+    private IEnumerable<Household_Inventory> ShoppingListItems =>
+        householdInventory.Where(i => i.IsInShoppingList);
+
+    private int MatchingRecipesCount
+    {
+        get
+        {
+            string mealHeb = GetHebrewMealType();
+            string diffHeb = GetHebrewDifficulty();
+
+            return allRecipes.Count(r =>
+                (string.IsNullOrEmpty(mealHeb) || string.Equals(r.MealType?.Trim(), mealHeb, StringComparison.OrdinalIgnoreCase)) &&
+                (string.IsNullOrEmpty(diffHeb) || string.Equals(r.Difficulty?.Trim(), diffHeb, StringComparison.OrdinalIgnoreCase)) &&
+                IsRecipeSafeForUser(r.RecipeId));
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            var result = await MySession.GetAsync<Users>("UserObject");
+
+            if (result.Success && result.Value != null)
+            {
+                currentUser = result.Value;
+                await LoadAllUserData();
+                StateHasChanged();
+            }
+            else
+            {
+                Nav.NavigateTo("/");
+            }
+        }
+    }
+
+    private async Task LoadAllUserData()
+    {
+        try
+        {
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            var allIng = await ingredientsDb.GetAllAsync();
+            allApprovedIngredients = allIng.Where(i => i.IsApproved).ToList();
+
+            RecipesDB recipesDb = new RecipesDB();
+            allRecipes = await recipesDb.GetAllAsync();
+
+            Recipe_IngredientsDB riDb = new Recipe_IngredientsDB();
+            allRecipeIngredients = await riDb.GetAllAsync();
+
+            User_HouseholdsDB uhDb = new User_HouseholdsDB();
+            var userHousehold = await uhDb.GetByUserIdAsync(currentUser.UserId);
+
+            if (userHousehold != null)
+            {
+                HouseholdsDB hDb = new HouseholdsDB();
+                currentHousehold = await hDb.SelectByPkAsync(userHousehold.HouseholdId);
+
+                Household_InventoryDB invDb = new Household_InventoryDB();
+                var allInv = await invDb.GetAllAsync();
+                householdInventory = allInv.Where(x => x.HouseholdId == currentHousehold.HouseholdId).ToList();
+            }
+            else
+            {
+                currentHousehold = null;
+                householdInventory = new List<Household_Inventory>();
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading user dashboard data: {ex.Message}");
+        }
+    }
+
+    private string GetHebrewMealType() => selectedMeal switch
+    {
+        "breakfast" => "בוקר",
+        "lunch" => "צהריים",
+        "dinner" => "ערב",
+        "sweet" => "נשנוש מתוק",
+        "salty" => "נשנוש מלוח",
+        _ => ""
+    };
+
+    private string GetHebrewDifficulty() => selectedDifficulty switch
+    {
+        "easy" => "קל",
+        "medium" => "בינוני",
+        "hard" => "קשה",
+        _ => ""
+    };
+
+    private string GetIngredientName(int ingredientId)
+    {
+        var ing = allApprovedIngredients.FirstOrDefault(i => i.IngredientId == ingredientId);
+        return ing != null ? ing.Name : $"מצרך #{ingredientId}";
+    }
+
+    private bool IsRecipeSafeForUser(int recipeId)
+    {
+        var restrictions = GetUserRestrictionsList();
+        if (!restrictions.Any()) return true;
+
+        var requiredIds = allRecipeIngredients
+            .Where(ri => ri.RecipeId == recipeId)
+            .Select(ri => ri.IngredientId);
+
+        foreach (int ingId in requiredIds)
+        {
+            var ing = allApprovedIngredients.FirstOrDefault(i => i.IngredientId == ingId);
+            if (ing == null) continue;
+
+            string allergies = ing.Allergies ?? "";
+
+            foreach (var r in restrictions)
+            {
+                if (r.Equals("lactose", StringComparison.OrdinalIgnoreCase) &&
+                    (allergies.Contains("לקטוז") || allergies.Contains("חלב")))
+                    return false;
+
+                if (r.Equals("gluten", StringComparison.OrdinalIgnoreCase) &&
+                    allergies.Contains("גלוטן"))
+                    return false;
+
+                if (r.Equals("nuts", StringComparison.OrdinalIgnoreCase) &&
+                    allergies.Contains("אגוזים"))
+                    return false;
+
+                if (r.Equals("vegan", StringComparison.OrdinalIgnoreCase) && !ing.IsVegan)
+                    return false;
+
+                if (r.Equals("vegetarian", StringComparison.OrdinalIgnoreCase) && !ing.IsVegetarian)
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ==========================================
+    // ניהול משק בית ומזווה
+    // ==========================================
+    private async Task JoinHouseholdByCode()
+    {
+        householdMessage = "";
+        if (string.IsNullOrWhiteSpace(joinCodeInput))
+        {
+            householdMessage = "יש להזין קוד הצטרפות.";
+            return;
+        }
+
+        try
+        {
+            HouseholdsDB hDb = new HouseholdsDB();
+            var allHouseholds = await hDb.GetAllAsync();
+            var target = allHouseholds.FirstOrDefault(h =>
+                string.Equals(h.JoinCode?.Trim(), joinCodeInput.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (target == null)
+            {
+                householdMessage = "קוד הצטרפות לא נמצא.";
+                return;
+            }
+
+            User_HouseholdsDB uhDb = new User_HouseholdsDB();
+            await uhDb.InsertGetObjAsync(new User_Households
+            {
+                UserId = currentUser.UserId,
+                HouseholdId = target.HouseholdId,
+                JoinedAt = DateTime.Now
+            });
+
+            joinCodeInput = "";
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error joining household: {ex.Message}");
+            householdMessage = "שגיאה בהצטרפות למשק הבית.";
+        }
+    }
+
+    private async Task CreateNewHousehold()
+    {
+        householdMessage = "";
+        if (string.IsNullOrWhiteSpace(newHouseholdNameInput))
+        {
+            householdMessage = "יש להזין שם למשק הבית.";
+            return;
+        }
+
+        try
+        {
+            string generatedCode = "BM-" + Random.Shared.Next(1000, 9999);
+            HouseholdsDB hDb = new HouseholdsDB();
+            var created = await hDb.InsertGetObjAsync(new Households
+            {
+                HouseholdName = newHouseholdNameInput.Trim(),
+                JoinCode = generatedCode
+            });
+
+            if (created != null && created.HouseholdId > 0)
+            {
+                User_HouseholdsDB uhDb = new User_HouseholdsDB();
+                await uhDb.InsertGetObjAsync(new User_Households
+                {
+                    UserId = currentUser.UserId,
+                    HouseholdId = created.HouseholdId,
+                    JoinedAt = DateTime.Now
+                });
+            }
+
+            newHouseholdNameInput = "";
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error creating household: {ex.Message}");
+            householdMessage = "שגיאה ביצירת משק הבית.";
+        }
+    }
+
+    private void OpenHouseholdModal(string tab)
+    {
+        householdTab = tab;
+        pantryAddIngredientId = 0;
+        pantryAddQuantity = 1;
+        showHouseholdModal = true;
+    }
+
+    private void CloseHouseholdModal()
+    {
+        showHouseholdModal = false;
+    }
+
+    private async Task AddItemToHousehold()
+    {
+        if (currentHousehold == null || pantryAddIngredientId <= 0)
+            return;
+
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            var existing = householdInventory.FirstOrDefault(i => i.IngredientId == pantryAddIngredientId);
+
+            if (householdTab == "pantry")
+            {
+                if (existing != null)
+                {
+                    existing.Quantity += pantryAddQuantity;
+                    existing.IsInShoppingList = false;
+                    await invDb.UpdateAsync(existing);
+                }
+                else
+                {
+                    await invDb.InsertGetObjAsync(new Household_Inventory
+                    {
+                        HouseholdId = currentHousehold.HouseholdId,
+                        IngredientId = pantryAddIngredientId,
+                        Quantity = pantryAddQuantity,
+                        IsInShoppingList = false
+                    });
+                }
+            }
+            else
+            {
+                if (existing != null)
+                {
+                    existing.IsInShoppingList = true;
+                    await invDb.UpdateAsync(existing);
+                }
+                else
+                {
+                    await invDb.InsertGetObjAsync(new Household_Inventory
+                    {
+                        HouseholdId = currentHousehold.HouseholdId,
+                        IngredientId = pantryAddIngredientId,
+                        Quantity = 0,
+                        IsInShoppingList = true
+                    });
+                }
+            }
+
+            pantryAddIngredientId = 0;
+            pantryAddQuantity = 1;
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error adding item to household: {ex.Message}");
+        }
+    }
+
+    private async Task ChangeInventoryQuantity(Household_Inventory item, float delta)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            item.Quantity += delta;
+
+            if (item.Quantity <= 0)
+            {
+                item.Quantity = 0;
+                item.IsInShoppingList = true;
+            }
+
+            await invDb.UpdateAsync(item);
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error changing quantity: {ex.Message}");
+        }
+    }
+
+    private async Task MoveToShoppingList(Household_Inventory item)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            item.Quantity = 0;
+            item.IsInShoppingList = true;
+            await invDb.UpdateAsync(item);
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error moving to shopping list: {ex.Message}");
+        }
+    }
+
+    private async Task MarkAsPurchased(Household_Inventory item)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            item.IsInShoppingList = false;
+            if (item.Quantity <= 0)
+                item.Quantity = 1;
+
+            await invDb.UpdateAsync(item);
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error marking purchased: {ex.Message}");
+        }
+    }
+
+    private async Task RemoveInventoryRow(Household_Inventory item)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            await invDb.DeleteAsync(item);
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting inventory item: {ex.Message}");
+        }
+    }
+
+    // ==========================================
+    // סורק המצלמה בלייב
+    // ==========================================
+    private void BuildScanList()
+    {
+        scanSavedToPantry = false;
+        var list = new List<Ingredients>();
+
+        // שילוב מצרכים שכבר קיימים במזווה של משק הבית
+        foreach (var inv in InStockItems)
+        {
+            var ing = allApprovedIngredients.FirstOrDefault(i => i.IngredientId == inv.IngredientId);
+            if (ing != null && !list.Any(x => x.IngredientId == ing.IngredientId))
+            {
+                list.Add(ing);
+            }
+        }
+
+        // השלמה של מצרכים נוספים מהקטלוג עד 7 פריטים
+        if (list.Count < 7 && allApprovedIngredients.Any())
+        {
+            var extras = allApprovedIngredients
+                .Where(i => !list.Any(x => x.IngredientId == i.IngredientId))
+                .OrderBy(_ => Random.Shared.Next())
+                .Take(7 - list.Count);
+
+            list.AddRange(extras);
+        }
+
+        detectedIngredients = list;
+    }
+
+    private void RemoveDetectedIngredient(Ingredients item)
+    {
+        detectedIngredients.Remove(item);
+    }
+
+    private void AddManualIngredientToScan()
+    {
+        if (manualScanIngredientId <= 0) return;
+
+        var ing = allApprovedIngredients.FirstOrDefault(i => i.IngredientId == manualScanIngredientId);
+        if (ing != null && !detectedIngredients.Any(x => x.IngredientId == ing.IngredientId))
+        {
+            detectedIngredients.Add(ing);
+        }
+
+        manualScanIngredientId = 0;
+    }
+
+    private async Task SyncScannedToHouseholdPantry()
+    {
+        if (currentHousehold == null || !detectedIngredients.Any())
+            return;
+
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+
+            foreach (var ing in detectedIngredients)
+            {
+                var existing = householdInventory.FirstOrDefault(x => x.IngredientId == ing.IngredientId);
+                if (existing != null)
+                {
+                    if (existing.Quantity <= 0)
+                        existing.Quantity = 1;
+                    existing.IsInShoppingList = false;
+                    await invDb.UpdateAsync(existing);
+                }
+                else
+                {
+                    await invDb.InsertGetObjAsync(new Household_Inventory
+                    {
+                        HouseholdId = currentHousehold.HouseholdId,
+                        IngredientId = ing.IngredientId,
+                        Quantity = 1,
+                        IsInShoppingList = false
+                    });
+                }
+            }
+
+            scanSavedToPantry = true;
+            await LoadAllUserData();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error syncing scanned items: {ex.Message}");
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        await MySession.DeleteAsync("UserObject");
+        Nav.NavigateTo("/");
+    }
+
+    private void ToggleMenu()
+    {
+        isSideMenuOpen = !isSideMenuOpen;
+    }
+
+    private void OpenScanner()
+    {
+        BuildScanList();
+        isScanning = true;
+    }
+
+    private void CloseScanner()
+    {
+        isScanning = false;
+    }
+
+    private void ResetScanner()
+    {
+        BuildScanList();
+    }
+
+    private async Task GoToRecipes()
+    {
+        isScanning = false;
+
+        var scannedIds = detectedIngredients.Select(i => i.IngredientId).ToList();
+
+        await MySession.SetAsync("SelectedMealType", GetHebrewMealType());
+        await MySession.SetAsync("SelectedDifficulty", GetHebrewDifficulty());
+        await MySession.SetAsync("ScannedIngredientIds", scannedIds);
+        if (currentHousehold != null)
+        {
+            await MySession.SetAsync("CurrentHouseholdId", currentHousehold.HouseholdId);
+        }
+
+        Nav.NavigateTo("/recipes");
+    }
+
+    // ==========================================
+    // הצעת מצרך חדש לבדיקת אדמין
+    // ==========================================
+    private void OpenRequestModal()
+    {
+        newIngredient = new Ingredients();
+        submittedIngredientName = "";
+        isSubmitted = false;
+        showRequestModal = true;
+    }
+
+    private void OpenRequestModalFromScanner()
+    {
+        isScanning = false;
+        OpenRequestModal();
+    }
+
+    private void CloseRequestModal()
+    {
+        showRequestModal = false;
+    }
+
+    private async Task SubmitUserRequest()
+    {
+        if (string.IsNullOrWhiteSpace(newIngredient.Name))
+            return;
+
+        try
+        {
+            newIngredient.IsApproved = false;
+
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            await ingredientsDb.InsertGetObjAsync(newIngredient);
+
+            submittedIngredientName = newIngredient.Name;
+            isSubmitted = true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error submitting ingredient request: {ex.Message}");
+        }
+    }
+
+    private List<string> GetUserRestrictionsList() =>
+        (currentUser?.DietaryRestrictions ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+
+    private List<string> GetUserPreferencesList() =>
+        (currentUser?.Preferences ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+
+    private string TranslateRestriction(string key) => key.ToLower() switch
+    {
+        "lactose" => "לקטוז",
+        "gluten" => "גלוטן",
+        "nuts" => "אגוזים",
+        "vegan" => "טבעוני",
+        "vegetarian" => "צמחוני",
+        _ => key
+    };
+
+    private string TranslatePreference(string key) => key.ToLower() switch
+    {
+        "healthy" => "אוכל בריא",
+        "quick" => "הכנה מהירה",
+        "sweets" => "מתוקים",
+        "dietary" => "תזונה מאוזנת",
+        _ => key
+    };
+}

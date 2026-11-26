@@ -1,0 +1,185 @@
+﻿@page "/preferences"
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@using Models
+
+@if (currentUser == null)
+{
+    <!-- הודעת טעינה עד לסיום בדיקת הסשן -->
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות גישה...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex justify-content-center align-items-center min-vh-100 bg-light" dir="rtl">
+        <div class="card border-0 shadow-lg p-4 rounded-4 text-center" style="max-width: 400px; width: 100%;">
+
+            <!-- סרגל התקדמות עליון -->
+            <div class="d-flex justify-content-center gap-2 mb-3">
+                <div class="bg-success opacity-25 rounded" style="width: 30px; height: 4px;"></div>
+                <div class="bg-success rounded" style="width: 30px; height: 4px;"></div>
+                <div class="bg-success opacity-25 rounded" style="width: 30px; height: 4px;"></div>
+            </div>
+
+            <!-- כותרות -->
+            <h4 class="fw-bold text-dark mb-1">מה הסטייל שלך במטבח?</h4>
+            <p class="text-muted small mb-4">אפשר לבחור כמה שרוצים</p>
+
+            <!-- גריד כרטיסיות בחירה -->
+            <div class="row g-3 mb-4">
+
+                <!-- כרטיסיה 1: אוכל בריא / דיאטטי -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedStyles.Contains("healthy") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleStyle("healthy")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedStyles.Contains("healthy"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🥗</div>
+                        <div class="fw-bold small text-dark">אוהב אוכל בריא / דיאטטי</div>
+                    </div>
+                </div>
+
+                <!-- כרטיסיה 2: מתוקים ושוקולד -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedStyles.Contains("sweets") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleStyle("sweets")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedStyles.Contains("sweets"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🍫</div>
+                        <div class="fw-bold small text-dark">חובב מתוקים ושוקולד</div>
+                    </div>
+                </div>
+
+                <!-- כרטיסיה 3: ארוחות מהירות -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedStyles.Contains("quick") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleStyle("quick")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedStyles.Contains("quick"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">⏱️</div>
+                        <div class="fw-bold small text-dark">ארוחות מהירות<br /><span class="text-muted fw-normal" style="font-size: 0.75rem;">(עד 20 דקות)</span></div>
+                    </div>
+                </div>
+
+                <!-- כרטיסיה 4: טבעוני / רגישויות -->
+                <div class="col-6">
+                    <div class="card h-100 p-3 rounded-4 position-relative transition-all @(selectedStyles.Contains("dietary") ? "border-success bg-success-subtle" : "border-light-subtle bg-white")"
+                         @onclick='() => ToggleStyle("dietary")'
+                         style="cursor: pointer; border-width: 2px !important;">
+                        @if (selectedStyles.Contains("dietary"))
+                        {
+                            <span class="position-absolute top-0 end-0 m-2 text-success fw-bold">✓</span>
+                        }
+                        <div class="fs-1 mb-2">🌿</div>
+                        <div class="fw-bold small text-dark">חלבון</div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- כפתור המשך -->
+            <button class="btn btn-success w-100 py-2.5 rounded-3 fw-bold fs-6"
+                    style="background-color: #2d6a4f; border: none;"
+                    @onclick="SavePreferencesAndContinue">
+                המשך
+            </button>
+
+        </div>
+    </div>
+}
+
+@code {
+    private Users currentUser;
+    private HashSet<string> selectedStyles = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                // 1. טעינת הנתונים הזמניים מההרשמה (TempUser)
+                var tempResult = await MySession.GetAsync<Users>("TempUser");
+                if (tempResult.Success && tempResult.Value != null)
+                {
+                    currentUser = tempResult.Value;
+
+                    // אם כבר נבחרו העדפות, נטען אותן בחזרה
+                    if (!string.IsNullOrEmpty(currentUser.Preferences))
+                    {
+                        selectedStyles = currentUser.Preferences
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                            .ToHashSet();
+                    }
+
+                    StateHasChanged();
+                    return;
+                }
+
+                // 2. תמיכה במשתמש רשום קיים (UserObject)
+                var userResult = await MySession.GetAsync<Users>("UserObject");
+                if (userResult.Success && userResult.Value != null)
+                {
+                    currentUser = userResult.Value;
+                    if (!string.IsNullOrEmpty(currentUser.Preferences))
+                    {
+                        selectedStyles = currentUser.Preferences
+                            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                            .ToHashSet();
+                    }
+
+                    StateHasChanged();
+                    return;
+                }
+
+                // 3. במידה ואין נתונים בסשן בכלל - חזרה לדף ההרשמה
+                Nav.NavigateTo("/register");
+            }
+            catch
+            {
+                Nav.NavigateTo("/register");
+            }
+        }
+    }
+
+    // סימון וביטול בחירה
+    private void ToggleStyle(string style)
+    {
+        if (selectedStyles.Contains(style))
+        {
+            selectedStyles.Remove(style);
+        }
+        else
+        {
+            selectedStyles.Add(style);
+        }
+    }
+
+    // שמירת ההעדפות בסשן בלבד ומעבר לדף ההגבלות
+    private async Task SavePreferencesAndContinue()
+    {
+        if (currentUser != null)
+        {
+            // עדכון השדה באובייקט
+            currentUser.Preferences = string.Join(",", selectedStyles);
+
+            // עדכון ה-TempUser בסשן
+            await MySession.SetAsync("TempUser", currentUser);
+
+            // מעבר לדף הבא
+            Nav.NavigateTo("/dietary-restrictions");
+        }
+    }
+}

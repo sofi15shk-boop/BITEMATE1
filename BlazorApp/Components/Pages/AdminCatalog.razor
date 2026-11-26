@@ -1,0 +1,716 @@
+﻿@page "/admin/catalog"
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@using Models
+@using DBL
+
+@if (currentUser == null)
+{
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות מנהל מערכת...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex min-vh-100 bg-light" dir="rtl">
+
+        <!-- סרגל צדדי (Sidebar) -->
+        <!-- סרגל צדדי (Sidebar) נעול ומיושר לימין -->
+        <div class="admin-sidebar text-white d-flex flex-column justify-content-between p-4 text-end"
+             style="width: 260px; min-width: 260px; max-width: 260px; flex-shrink: 0; background-color: #1b3b2b;">
+            <div>
+                <div class="d-flex align-items-center justify-content-start gap-2 mb-5">
+                    <h4 class="fw-bold m-0 text-white">BiteMate</h4>
+                    <span class="fs-5">🍽️</span>
+                </div>
+
+                <div class="nav flex-column gap-2 p-0">
+                    <a href="/admin" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        לוח בקרה
+                    </a>
+                    <a href="/admin/catalog" class="nav-link text-end text-white rounded-3 px-3 py-2 fw-bold active-link">
+                        קטלוג מצרכים
+                    </a>
+                    <a href="/admin/recipes" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        תוכן ומתכונים
+                    </a>
+                    <a href="/user-control" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        משתמשים והרשאות
+                    </a>
+                </div>
+            </div>
+
+            <div class="text-end">
+                <button class="btn btn-link text-white-50 text-decoration-none p-0 fw-bold border-0" @onclick="HandleLogout">
+                    יציאה
+                </button>
+            </div>
+        </div>
+
+
+        <!-- אזור תוכן מרכזי -->
+        <div class="flex-grow-1 p-4 overflow-auto">
+
+            <!-- כותרת וכפתור פתיחת הפופ-אפ להוספה -->
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <button class="btn btn-success rounded-pill px-4 py-2 fw-bold"
+                        style="background-color: #2d6a4f; border: none;"
+                        @onclick="OpenAddModal">
+                    + מצרך חדש
+                </button>
+                <h3 class="fw-bold text-dark m-0">קטלוג מצרכים</h3>
+            </div>
+
+            <!-- לשוניות מעבר: קטלוג רשמי vs בקשות ממתינות -->
+            <div class="d-flex gap-2 mb-4">
+                <button class="btn @(!showPendingTab ? "btn-success" : "btn-outline-success") rounded-pill px-4 fw-bold"
+                        style="@(!showPendingTab ? "background-color: #2d6a4f; color: white;" : "color: #2d6a4f; border-color: #2d6a4f;")"
+                        @onclick="() => showPendingTab = false">
+                    קטלוג רשמי (@ApprovedIngredients.Count())
+                </button>
+                <button class="btn @(showPendingTab ? "btn-warning text-dark" : "btn-outline-warning text-dark") rounded-pill px-4 fw-bold position-relative"
+                        @onclick="() => showPendingTab = true">
+                    בקשות לאישור (@PendingIngredients.Count())
+                    @if (PendingIngredients.Any())
+                    {
+                        <span class="position-absolute top-0 start-100 translate-middle p-2 bg-danger border border-light rounded-circle">
+                            <span class="visually-hidden">בקשות חדשות</span>
+                        </span>
+                    }
+                </button>
+            </div>
+
+            @if (!showPendingTab)
+            {
+                <!-- ========================================== -->
+                <!-- תצוגת הקטלוג הרשמי (מאושרים)              -->
+                <!-- ========================================== -->
+                <div class="d-flex justify-content-between align-items-center mb-4 gap-3 flex-wrap">
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button class="btn rounded-pill px-3 py-1 fw-bold @(selectedCategory == "הכול" ? "btn-success" : "btn-outline-secondary")"
+                                style="@(selectedCategory == "הכול" ? "background-color: #2d6a4f; color: white;" : "")"
+                                @onclick='() => SetCategory("הכול")'>
+                            הכול (@ApprovedIngredients.Count())
+                        </button>
+
+                        @foreach (var cat in CategoryCounts)
+                        {
+                            bool isSelected = selectedCategory.Equals(cat.CategoryName, StringComparison.OrdinalIgnoreCase);
+                            <button class="btn rounded-pill px-3 py-1 fw-bold @(isSelected ? "btn-success" : "btn-outline-secondary")"
+                                    style="@(isSelected ? "background-color: #2d6a4f; color: white;" : "")"
+                                    @onclick='() => SetCategory(cat.CategoryName)'>
+                                @cat.CategoryName (@cat.Count)
+                            </button>
+                        }
+                    </div>
+
+                    <div class="position-relative" style="width: 300px;">
+                        <input type="text" class="form-control rounded-pill pe-4 ps-5 border-0 shadow-sm"
+                               placeholder="חיפוש מצרך..." @bind="searchTerm" @bind:event="oninput" />
+                        <span class="position-absolute top-50 start-0 translate-middle-y ms-3 text-muted">🔍</span>
+                    </div>
+                </div>
+
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-3">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-center m-0 small">
+                            <thead class="table-light text-muted border-bottom text-nowrap">
+                                <tr>
+                                    <th>ID</th>
+                                    <th class="text-start">מצרך</th>
+                                    <th>קטגוריה</th>
+                                    <th>קלוריות</th>
+                                    <th>חלבון (ג')</th>
+                                    <th>סוכר (ג')</th>
+                                    <th>נתרן (מ"ג)</th>
+                                    <th>שומן רווי (ג')</th>
+                                    <th>תגיות תזונה</th>
+                                    <th>אלרגיות</th>
+                                    <th>פעולות</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (!FilteredIngredients.Any())
+                                {
+                                    <tr>
+                                        <td colspan="11" class="text-center text-muted py-4">
+                                            לא נמצאו מצרכים תואמים.
+                                        </td>
+                                    </tr>
+                                }
+                                else
+                                {
+                                    @foreach (var item in FilteredIngredients)
+                                    {
+                                        <tr class="border-bottom">
+                                            <td class="text-muted fw-bold">@item.IngredientId</td>
+                                            <td class="fw-bold text-dark text-start text-nowrap">@item.Name</td>
+                                            <td class="text-nowrap">
+                                                <span class="badge bg-light text-dark border">
+                                                    @(string.IsNullOrEmpty(item.Category) ? "-" : item.Category)
+                                                </span>
+                                            </td>
+                                            <td class="text-nowrap">@item.Calories קק"ל</td>
+                                            <td>@item.Protein</td>
+                                            <td>@item.Sugar</td>
+                                            <td>@item.Sodium</td>
+                                            <td>@item.SaturatedFat</td>
+                                            <td class="text-nowrap">
+                                                @if (item.IsVegan)
+                                                {
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle me-1">טבעוני</span>
+                                                }
+                                                @if (item.IsVegetarian)
+                                                {
+                                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle me-1">צמחוני</span>
+                                                }
+                                                @if (item.HasSesame)
+                                                {
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">שומשום</span>
+                                                }
+                                                @if (!item.IsVegan && !item.IsVegetarian && !item.HasSesame)
+                                                {
+                                                    <span class="text-muted">-</span>
+                                                }
+                                            </td>
+                                            <td class="text-nowrap">
+                                                @if (!string.IsNullOrWhiteSpace(item.Allergies))
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                        ⚠️ @item.Allergies
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">ללא</span>
+                                                }
+                                            </td>
+                                            <td class="text-nowrap">
+                                                <button class="btn btn-link btn-sm text-success text-decoration-none fw-bold me-2 p-0"
+                                                        @onclick="() => OpenEditModal(item)">
+                                                    עריכה
+                                                </button>
+                                                <button class="btn btn-link btn-sm text-danger text-decoration-none fw-bold p-0"
+                                                        @onclick="() => ConfirmDelete(item)">
+                                                    מחיקה
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="text-center text-muted small">
+                    מציג @FilteredIngredients.Count() מתוך @ApprovedIngredients.Count() מצרכים מאושרים
+                </div>
+            }
+            else
+            {
+                <!-- ========================================== -->
+                <!-- תצוגת בקשות ממתינות לאישור אדמין          -->
+                <!-- ========================================== -->
+                <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-3">
+                    <h5 class="fw-bold text-dark mb-3">מצרכים שהוצעו על ידי משתמשים וממתינים לאישור</h5>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle text-center m-0 small">
+                            <thead class="table-light text-muted border-bottom text-nowrap">
+                                <tr>
+                                    <th>ID</th>
+                                    <th class="text-start">שם המצרך</th>
+                                    <th>קטגוריה</th>
+                                    <th>קלוריות</th>
+                                    <th>חלבון (ג')</th>
+                                    <th>סוכר (ג')</th>
+                                    <th>נתרן (מ"ג)</th>
+                                    <th>שומן רווי (ג')</th>
+                                    <th>תגיות תזונה</th>
+                                    <th>אלרגיות</th>
+                                    <th>פעולות</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @if (!PendingIngredients.Any())
+                                {
+                                    <tr>
+                                        <td colspan="11" class="text-center text-muted py-4">
+                                            אין כרגע בקשות חדשות לאישור.
+                                        </td>
+                                    </tr>
+                                }
+                                else
+                                {
+                                    @foreach (var item in PendingIngredients)
+                                    {
+                                        <tr class="border-bottom">
+                                            <td class="text-muted fw-bold">@item.IngredientId</td>
+                                            <td class="fw-bold text-dark text-start text-nowrap">@item.Name</td>
+                                            <td class="text-nowrap">
+                                                <span class="badge bg-light text-dark border">
+                                                    @(string.IsNullOrEmpty(item.Category) ? "-" : item.Category)
+                                                </span>
+                                            </td>
+                                            <td class="text-nowrap">@item.Calories קק"ל</td>
+                                            <td>@item.Protein</td>
+                                            <td>@(item.Sugar?.ToString("0.##") ?? "-")</td>
+                                            <td>@(item.Sodium?.ToString("0.##") ?? "-")</td>
+                                            <td>@(item.SaturatedFat?.ToString("0.##") ?? "-")</td>
+                                            <td class="text-nowrap">
+                                                @if (item.IsVegan)
+                                                {
+                                                    <span class="badge bg-success-subtle text-success border border-success-subtle me-1">טבעוני</span>
+                                                }
+                                                @if (item.IsVegetarian)
+                                                {
+                                                    <span class="badge bg-info-subtle text-info-emphasis border border-info-subtle me-1">צמחוני</span>
+                                                }
+                                                @if (item.HasSesame)
+                                                {
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">שומשום</span>
+                                                }
+                                                @if (!item.IsVegan && !item.IsVegetarian && !item.HasSesame)
+                                                {
+                                                    <span class="text-muted">-</span>
+                                                }
+                                            </td>
+                                            <td class="text-nowrap">
+                                                @if (!string.IsNullOrWhiteSpace(item.Allergies))
+                                                {
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                        ⚠️ @item.Allergies
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">ללא</span>
+                                                }
+                                            </td>
+                                            <td class="text-nowrap">
+                                                <button class="btn btn-success btn-sm rounded-pill px-3 me-1 fw-bold"
+                                                        @onclick="() => ApproveIngredient(item)">
+                                                    ✓ אישור מהיר
+                                                </button>
+                                                <button class="btn btn-outline-success btn-sm rounded-pill px-3 me-1 fw-bold"
+                                                        style="color: #2d6a4f; border-color: #2d6a4f;"
+                                                        @onclick="() => OpenEditModal(item)">
+                                                    ✏️ עריכה ואישור
+                                                </button>
+                                                <button class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-bold"
+                                                        @onclick="() => ConfirmDelete(item)">
+                                                    ✕ דחייה
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+
+        </div>
+    </div>
+}
+
+<!-- ========================================== -->
+<!-- פופ-אפ (Modal) הוספה / עריכת מצרך          -->
+<!-- ========================================== -->
+@if (showFormModal)
+{
+    <div class="modal-overlay" dir="rtl">
+        <div class="modal-card p-4 rounded-4 shadow-lg bg-white" style="width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto;">
+
+            <h4 class="fw-bold text-center text-dark mb-4">
+                @(isEditMode ? (editingItem.IsApproved ? "עריכת מצרך בקטלוג" : "עריכה ואישור בקשת מצרך") : "מצרך חדש")
+            </h4>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-bold small text-dark">שם המצרך</label>
+                    <input type="text" class="form-control rounded-3 py-2" placeholder="קינואה" @bind="editingItem.Name" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-bold small text-dark">קטגוריה</label>
+                    <select class="form-select rounded-3 py-2" @bind="editingItem.Category">
+                        <option value="">בחר קטגוריה...</option>
+                        <option value="ירקות">ירקות</option>
+                        <option value="פירות">פירות</option>
+                        <option value="דגנים">דגנים</option>
+                        <option value="יבשים">יבשים</option>
+                        <option value="מוצרי יסוד">מוצרי יסוד</option>
+                        <option value="מוצרי חלב">מוצרי חלב</option>
+                        <option value="מוצרי חלב וביצים">מוצרי חלב וביצים</option>
+                        <option value="מאפים">מאפים</option>
+                        <option value="בשר">בשר</option>
+                        <option value="דגים">דגים</option>
+                        <option value="שימורים">שימורים</option>
+                        <option value="ממתקים ואפייה">ממתקים ואפייה</option>
+                        <option value="מזווה">מזווה</option>
+                        <option value="תבלינים">תבלינים</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- ערכים תזונתיים (שדות מספריים) -->
+            <div class="row g-2 mb-3">
+                <div class="col-6 col-md-4">
+                    <label class="form-label fw-bold small text-dark">קלוריות</label>
+                    <input type="number" class="form-control rounded-3" @bind="editingItem.Calories" />
+                </div>
+                <div class="col-6 col-md-4">
+                    <label class="form-label fw-bold small text-dark">חלבון (ג')</label>
+                    <input type="number" class="form-control rounded-3" @bind="editingItem.Protein" />
+                </div>
+                <div class="col-4 col-md-4">
+                    <label class="form-label fw-bold small text-dark">סוכר (ג')</label>
+                    <input type="number" step="0.1" class="form-control rounded-3" @bind="editingItem.Sugar" />
+                </div>
+                <div class="col-4 col-md-6">
+                    <label class="form-label fw-bold small text-dark">נתרן (מ"ג)</label>
+                    <input type="number" step="0.1" class="form-control rounded-3" @bind="editingItem.Sodium" />
+                </div>
+                <div class="col-4 col-md-6">
+                    <label class="form-label fw-bold small text-dark">שומן רווי (ג')</label>
+                    <input type="number" step="0.1" class="form-control rounded-3" @bind="editingItem.SaturatedFat" />
+                </div>
+            </div>
+
+            <!-- שדה אלרגיות -->
+            <div class="mb-3">
+                <label class="form-label fw-bold small text-dark">אלרגיות (אופציונלי)</label>
+                <input type="text" class="form-control rounded-3 py-2"
+                       placeholder="לדוגמה: חלב (לקטוז), גלוטן, שומשום..."
+                       @bind="editingItem.Allergies" />
+            </div>
+
+            <!-- מתגי תזונה -->
+            <div class="mb-4">
+                <label class="form-label fw-bold small text-dark mb-2">תגיות תזונה</label>
+                <div class="d-flex flex-column gap-2 bg-light p-3 rounded-3">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small fw-semibold text-secondary">טבעוני (Vegan)</span>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" @bind="editingItem.IsVegan" style="width: 2.4em; height: 1.2em; cursor: pointer;">
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small fw-semibold text-secondary">צמחוני (Vegetarian)</span>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" @bind="editingItem.IsVegetarian" style="width: 2.4em; height: 1.2em; cursor: pointer;">
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="small fw-semibold text-secondary">מכיל שומשום</span>
+                        <div class="form-check form-switch m-0">
+                            <input class="form-check-input" type="checkbox" role="switch" @bind="editingItem.HasSesame" style="width: 2.4em; height: 1.2em; cursor: pointer;">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <p class="text-muted text-center extra-small mb-3" style="font-size: 0.78rem; line-height: 1.3;">
+                שמירה תאשר ותפיץ את המצרך מיד לקטלוג הראשי, לסורק ה-AI ולמנוע חיפוש המתכונים.
+            </p>
+
+            <div class="d-flex gap-2">
+                <button class="btn btn-success flex-grow-1 rounded-pill py-2 fw-bold"
+                        style="background-color: #2d6a4f; border: none;"
+                        @onclick="SaveIngredient">
+                    @(showPendingTab ? "אישור ושמירה" : "שמירה")
+                </button>
+                <button class="btn btn-outline-success flex-grow-1 rounded-pill py-2 fw-bold"
+                        style="color: #2d6a4f; border-color: #2d6a4f;"
+                        @onclick="CloseFormModal">
+                    ביטול
+                </button>
+            </div>
+
+        </div>
+    </div>
+}
+
+<!-- ========================================== -->
+<!-- פופ-אפ אישור מחיקה / דחייה                -->
+<!-- ========================================== -->
+@if (showDeleteModal)
+{
+    <div class="modal-overlay" dir="rtl">
+        <div class="modal-card p-4 rounded-4 shadow-lg bg-white text-center" style="width: 100%; max-width: 380px;">
+            <div class="fs-1 mb-2">🗑️</div>
+            <h5 class="fw-bold text-dark mb-2">@(showPendingTab ? "דחיית בקשה" : "מחיקת מצרך")</h5>
+            <p class="text-muted small mb-4"> האם למחוק את <strong>@itemToDelete?.Name</strong>?</p>
+            <div class="d-flex gap-2">
+                <button class="btn btn-danger flex-grow-1 rounded-pill py-2 fw-bold" @onclick="ExecuteDelete">
+                    מחיקה
+                </button>
+                <button class="btn btn-outline-secondary flex-grow-1 rounded-pill py-2 fw-bold" @onclick="CloseDeleteModal">
+                    ביטול
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .active-link {
+        background-color: #2d6a4f !important;
+    }
+
+    .sidebar-hover:hover {
+        background-color: rgba(255, 255, 255, 0.1);
+        color: #ffffff !important;
+    }
+
+    .modal-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-color: rgba(0, 0, 0, 0.45);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 2000;
+        backdrop-filter: blur(2px);
+    }
+
+    .form-switch .form-check-input:checked {
+        background-color: #2d6a4f;
+        border-color: #2d6a4f;
+    }
+</style>
+
+@code {
+    private Users currentUser;
+    private string searchTerm = "";
+    private string selectedCategory = "הכול";
+    private bool showPendingTab = false;
+
+    private List<Ingredients> allIngredients = new();
+
+    // מצבי פופ-אפ
+    private bool showFormModal = false;
+    private bool isEditMode = false;
+    private Ingredients editingItem = new();
+
+    private bool showDeleteModal = false;
+    private Ingredients itemToDelete;
+
+    private IEnumerable<Ingredients> ApprovedIngredients =>
+        allIngredients.Where(i => i.IsApproved);
+
+    private IEnumerable<Ingredients> PendingIngredients =>
+        allIngredients.Where(i => !i.IsApproved);
+
+    private class CategoryInfo
+    {
+        public string CategoryName { get; set; } = string.Empty;
+        public int Count { get; set; }
+    }
+
+    private List<CategoryInfo> CategoryCounts =>
+        ApprovedIngredients
+            .Where(i => !string.IsNullOrWhiteSpace(i.Category))
+            .GroupBy(i => i.Category.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => new CategoryInfo
+            {
+                CategoryName = g.Key,
+                Count = g.Count()
+            })
+            .OrderBy(c => c.CategoryName)
+            .ToList();
+
+    private IEnumerable<Ingredients> FilteredIngredients =>
+        ApprovedIngredients.Where(item =>
+        {
+            string name = item.Name ?? "";
+            string category = (item.Category ?? "").Trim();
+
+            bool matchesCategory = selectedCategory == "הכול" ||
+                                   category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase);
+
+            bool matchesSearch = string.IsNullOrWhiteSpace(searchTerm) ||
+                                 name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase);
+
+            return matchesCategory && matchesSearch;
+        });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var result = await MySession.GetAsync<Users>("UserObject");
+
+                if (result.Success && result.Value != null)
+                {
+                    if (!string.Equals(result.Value.Role, "SystemAdmin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Nav.NavigateTo("/dashboard");
+                        return;
+                    }
+
+                    currentUser = result.Value;
+                    await LoadIngredients();
+                }
+                else
+                {
+                    Nav.NavigateTo("/");
+                }
+            }
+            catch
+            {
+                Nav.NavigateTo("/");
+            }
+        }
+    }
+
+    private async Task LoadIngredients()
+    {
+        try
+        {
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            allIngredients = await ingredientsDb.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading ingredients: {ex.Message}");
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void SetCategory(string category)
+    {
+        selectedCategory = category;
+    }
+
+    private void OpenAddModal()
+    {
+        isEditMode = false;
+        editingItem = new Ingredients
+        {
+            IsApproved = true,
+            Sugar = 0,
+            Sodium = 0,
+            SaturatedFat = 0
+        };
+        showFormModal = true;
+    }
+
+    private void OpenEditModal(Ingredients item)
+    {
+        isEditMode = true;
+        editingItem = new Ingredients
+        {
+            IngredientId = item.IngredientId,
+            Name = item.Name,
+            Category = item.Category,
+            Calories = item.Calories,
+            IsApproved = true,
+            IsVegan = item.IsVegan,
+            IsVegetarian = item.IsVegetarian,
+            Protein = item.Protein,
+            HasSesame = item.HasSesame,
+            Sugar = item.Sugar,
+            Sodium = item.Sodium,
+            SaturatedFat = item.SaturatedFat,
+            Allergies = item.Allergies
+        };
+        showFormModal = true;
+    }
+
+    private void CloseFormModal()
+    {
+        showFormModal = false;
+    }
+
+    private async Task SaveIngredient()
+    {
+        if (string.IsNullOrWhiteSpace(editingItem.Name))
+            return;
+
+        try
+        {
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            editingItem.IsApproved = true;
+
+            if (isEditMode)
+            {
+                await ingredientsDb.UpdateAsync(editingItem);
+            }
+            else
+            {
+                await ingredientsDb.InsertGetObjAsync(editingItem);
+            }
+
+            showFormModal = false;
+            await LoadIngredients();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error saving ingredient: {ex.Message}");
+        }
+    }
+
+    private async Task ApproveIngredient(Ingredients item)
+    {
+        try
+        {
+            item.IsApproved = true;
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            await ingredientsDb.UpdateAsync(item);
+            await LoadIngredients();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error approving ingredient: {ex.Message}");
+        }
+    }
+
+    private void ConfirmDelete(Ingredients item)
+    {
+        itemToDelete = item;
+        showDeleteModal = true;
+    }
+
+    private void CloseDeleteModal()
+    {
+        showDeleteModal = false;
+        itemToDelete = null;
+    }
+
+    private async Task ExecuteDelete()
+    {
+        if (itemToDelete == null) return;
+
+        try
+        {
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            await ingredientsDb.DeleteAsync(itemToDelete);
+            showDeleteModal = false;
+            itemToDelete = null;
+            await LoadIngredients();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting ingredient: {ex.Message}");
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        await MySession.DeleteAsync("UserObject");
+        Nav.NavigateTo("/");
+    }
+}

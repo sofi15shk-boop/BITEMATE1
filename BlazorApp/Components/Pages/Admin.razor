@@ -1,0 +1,207 @@
+﻿@page "/admin"
+@rendermode InteractiveServer
+@inject NavigationManager Nav
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@using Models
+@using DBL
+
+@if (currentUser == null)
+{
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות מנהל מערכת...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex min-vh-100 bg-light" dir="rtl">
+
+        <!-- סרגל צדדי (Sidebar) נעול ומיושר לימין -->
+        <div class="admin-sidebar text-white d-flex flex-column justify-content-between p-4 text-end"
+             style="width: 260px; min-width: 260px; max-width: 260px; flex-shrink: 0; background-color: #1b3b2b;">
+            <div>
+                <div class="d-flex align-items-center justify-content-start gap-2 mb-5">
+                    <h4 class="fw-bold m-0 text-white">BiteMate</h4>
+                    <span class="fs-5">🍽️</span>
+                </div>
+
+                <div class="nav flex-column gap-2 p-0">
+                    <a href="/admin" class="nav-link text-end text-white rounded-3 px-3 py-2 fw-bold active-link">
+                        לוח בקרה
+                    </a>
+                    <a href="/admin/catalog" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        קטלוג מצרכים
+                    </a>
+                    <a href="/admin/recipes" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        תוכן ומתכונים
+                    </a>
+                    <a href="/user-control" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                        משתמשים והרשאות
+                    </a>
+                </div>
+            </div>
+
+            <div class="text-end">
+                <button class="btn btn-link text-white-50 text-decoration-none p-0 fw-bold border-0" @onclick="HandleLogout">
+                    יציאה
+                </button>
+            </div>
+        </div>
+
+        <!-- אזור תוכן מרכזי -->
+        <div class="flex-grow-1 p-4 overflow-auto" style="min-width: 0;">
+
+            <!-- כותרת עליונה וכפתור רענון -->
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h3 class="fw-bold text-dark m-0">לוח בקרה</h3>
+                <button class="btn btn-outline-secondary btn-sm rounded-3 px-3 py-2 bg-white shadow-sm fw-semibold"
+                        @onclick="LoadDashboardData">
+                    ↻ רענן נתונים
+                </button>
+            </div>
+
+            <!-- כרטיסיות סטטיסטיקה -->
+            <div class="row g-3 mb-4">
+                <div class="col-12 col-sm-6 col-xl-3">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 text-center bg-white h-100">
+                        <h2 class="fw-bold text-dark mb-1">@usersCount</h2>
+                        <span class="text-muted small">משתמשים</span>
+                    </div>
+                </div>
+
+                <div class="col-12 col-sm-6 col-xl-3">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 text-center bg-white h-100">
+                        <h2 class="fw-bold text-dark mb-1">@recipesCount</h2>
+                        <span class="text-muted small">מתכונים</span>
+                    </div>
+                </div>
+
+                <div class="col-12 col-sm-6 col-xl-3">
+                    <div class="card border-0 shadow-sm rounded-4 p-4 text-center bg-white h-100">
+                        <h2 class="fw-bold text-dark mb-1">@ingredientsCount</h2>
+                        <span class="text-muted small">מצרכים</span>
+                    </div>
+                </div>
+
+                <div class="col-12 col-sm-6 col-xl-3">
+                    <div class="card shadow-sm rounded-4 p-4 text-center bg-white h-100"
+                         style="border: 1.5px solid #f4c542; cursor: pointer;"
+                         @onclick='() => Nav.NavigateTo("/admin/catalog")'>
+                        <h2 class="fw-bold mb-1" style="color: #e0a800;">@pendingIngredientsCount</h2>
+                        <span class="text-muted small">בקשות מצרכים לאישור</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- טבלת פעילות אחרונה -->
+            <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                <h5 class="fw-bold text-dark mb-4">פעילות אחרונה</h5>
+
+                <div class="table-responsive">
+                    <table class="table table-borderless align-middle m-0">
+                        <thead>
+                            <tr class="text-muted small border-bottom">
+                                <th style="width: 15%;">זמן</th>
+                                <th style="width: 65%;">פעולה</th>
+                                <th class="text-center" style="width: 20%;">סטטוס</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr class="border-bottom">
+                                <td class="text-muted">10:02</td>
+                                <td class="fw-bold text-dark">דיווח על מתכון "עוגת שוקולד"</td>
+                                <td class="text-center">
+                                    <span class="badge rounded-pill px-3 py-2"
+                                          style="background-color: #fff3cd; color: #856404;">
+                                        ממתין
+                                    </span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+}
+
+<style>
+    .active-link {
+        background-color: #2d6a4f !important;
+    }
+
+    .sidebar-hover:hover {
+        background-color: rgba(255, 255, 255, 0.1);
+        color: #ffffff !important;
+    }
+</style>
+
+@code {
+    private Users currentUser;
+
+    private int usersCount = 0;
+    private int recipesCount = 0;
+    private int ingredientsCount = 0;
+    private int pendingIngredientsCount = 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var result = await MySession.GetAsync<Users>("UserObject");
+
+                if (result.Success && result.Value != null)
+                {
+                    if (!string.Equals(result.Value.Role, "SystemAdmin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Nav.NavigateTo("/dashboard");
+                        return;
+                    }
+
+                    currentUser = result.Value;
+                    await LoadDashboardData();
+                }
+                else
+                {
+                    Nav.NavigateTo("/");
+                }
+            }
+            catch
+            {
+                Nav.NavigateTo("/");
+            }
+        }
+    }
+
+    private async Task LoadDashboardData()
+    {
+        try
+        {
+            UsersDB usersDb = new UsersDB();
+            usersCount = await usersDb.GetCountByTableAsync("users");
+            recipesCount = await usersDb.GetCountByTableAsync("recipes");
+
+            IngredientsDB ingredientsDb = new IngredientsDB();
+            var allIngredients = await ingredientsDb.GetAllAsync();
+            ingredientsCount = allIngredients.Count(i => i.IsApproved);
+            pendingIngredientsCount = allIngredients.Count(i => !i.IsApproved);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading dashboard data: {ex.Message}");
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task HandleLogout()
+    {
+        await MySession.DeleteAsync("UserObject");
+        Nav.NavigateTo("/");
+    }
+}

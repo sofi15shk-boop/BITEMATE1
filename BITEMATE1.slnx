@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="BlazorApp/BlazorApp.csproj" />
+  <Project Path="DBL1/DBL.csproj" />
+  <Project Path="Models1/Models.csproj" />
+  <Project Path="MyMauiApp/MyMauiApp.csproj" />
+  <Project Path="WebAPI/WebAPI.csproj" />
+</Solution>

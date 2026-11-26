@@ -1,0 +1,1128 @@
+﻿@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject ProtectedSessionStorage MySession
+@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject HttpClient http
+@using Models
+@using DBL
+
+@if (IsOpen)
+{
+    <!-- הכהיית רקע -->
+    <div class="drawer-backdrop" @onclick="CloseDrawer"></div>
+
+    <!-- חלון הצידוד -->
+    <div class="side-drawer p-4 text-start" dir="rtl">
+
+        <!-- חלק עליון: התראות וסגירה -->
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div class="position-relative cursor-pointer">
+                <span class="fs-4">🔔</span>
+                @if (unreadNotificationsCount > 0)
+                {
+                    <span class="position-absolute top-0 start-100 translate-middle badge rounded-circle bg-danger fs-8">
+                        @unreadNotificationsCount
+                    </span>
+                }
+            </div>
+            <button type="button" class="btn-close fs-6" @onclick="CloseDrawer" aria-label="Close"></button>
+        </div>
+
+        @if (selectedHousehold != null)
+        {
+            <!-- ========================================== -->
+            <!-- תצוגת משק בית נבחר: מזווה, קניות וניהול חברים -->
+            <!-- ========================================== -->
+            <div>
+                <button type="button"
+                        class="btn btn-link text-success text-decoration-none fw-bold p-0 mb-3 small"
+                        @onclick="CloseHouseholdDetails">
+                    → חזרה לתפריט הראשי
+                </button>
+
+                <div class="bg-light rounded-4 p-3 border mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <h5 class="fw-bold text-dark m-0">🏡 @selectedHousehold.HouseholdName</h5>
+                        @if (IsHouseholdAdmin)
+                        {
+                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 fs-8">
+                                מנהל משק בית
+                            </span>
+                        }
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between mt-2">
+                        <span class="small text-muted">קוד הזמנה לבית:</span>
+                        <button type="button"
+                                class="btn btn-sm rounded-pill px-3 py-0 fw-bold text-white"
+                                style="background-color: #2d6a4f;"
+                                @onclick="CopyHouseholdJoinCode">
+                            @selectedHousehold.JoinCode (@householdCodeCopyText)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- לשוניות ניווט בתוך משק הבית -->
+                <div class="d-flex gap-1 mb-3">
+                    <button type="button"
+                            class="btn btn-sm flex-grow-1 rounded-pill fw-bold px-2 @(activeHouseholdTab == "pantry" ? "btn-success" : "btn-outline-secondary")"
+                            style="@(activeHouseholdTab == "pantry" ? "background-color: #2d6a4f; border: none;" : "")"
+                            @onclick='() => activeHouseholdTab = "pantry"'>
+                        🥬 מזווה (@SelectedHouseholdInStock.Count())
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm flex-grow-1 rounded-pill fw-bold px-2 @(activeHouseholdTab == "shopping" ? "btn-success" : "btn-outline-secondary")"
+                            style="@(activeHouseholdTab == "shopping" ? "background-color: #2d6a4f; border: none;" : "")"
+                            @onclick='() => activeHouseholdTab = "shopping"'>
+                        🛒 קניות (@SelectedHouseholdShoppingList.Count())
+                    </button>
+
+                    @if (IsHouseholdAdmin)
+                    {
+                        <button type="button"
+                                class="btn btn-sm flex-grow-1 rounded-pill fw-bold px-2 @(activeHouseholdTab == "members" ? "btn-success" : "btn-outline-secondary")"
+                                style="@(activeHouseholdTab == "members" ? "background-color: #2d6a4f; border: none;" : "")"
+                                @onclick='() => activeHouseholdTab = "members"'>
+                            👥 חברים (@SelectedHouseholdMembers.Count)
+                        </button>
+                    }
+                </div>
+
+                @if (activeHouseholdTab == "members" && IsHouseholdAdmin)
+                {
+                    <!-- ========================================== -->
+                    <!-- ניהול חברי משק הבית (ל-HouseholdAdmin בלבד) -->
+                    <!-- ========================================== -->
+                    <div class="bg-light p-3 rounded-3 border mb-3">
+                        <label class="fw-bold small text-dark mb-2 d-block">➕ הוספת חבר/ה לפי קוד אישי</label>
+                        <div class="d-flex gap-2">
+                            <input type="text" class="form-control form-control-sm rounded-3 text-center bg-white"
+                                   placeholder="הכנס קוד אישי (FriendCode)" @bind="memberCodeInput" />
+                            <button type="button" class="btn btn-success btn-sm rounded-3 px-3 fw-bold text-nowrap"
+                                    style="background-color: #2d6a4f; border: none;"
+                                    @onclick="AddMemberByPersonalCode">
+                                הוסף
+                            </button>
+                        </div>
+
+                        @if (!string.IsNullOrEmpty(memberErrorMessage))
+                        {
+                            <div class="alert alert-danger py-1 px-2 fs-8 text-center mt-2 mb-0">@memberErrorMessage</div>
+                        }
+                        @if (!string.IsNullOrEmpty(memberSuccessMessage))
+                        {
+                            <div class="alert alert-success py-1 px-2 fs-8 text-center mt-2 mb-0">@memberSuccessMessage</div>
+                        }
+                    </div>
+
+                    <label class="fw-bold small text-dark mb-2 d-block">חברי משק הבית (@SelectedHouseholdMembers.Count)</label>
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var member in SelectedHouseholdMembers)
+                        {
+                            bool isMemberAdmin = string.Equals(member.Role?.Trim(), "HouseholdAdmin", StringComparison.OrdinalIgnoreCase);
+                            bool isSelf = currentUser != null && member.UserId == currentUser.UserId;
+
+                            <div class="bg-light p-2 rounded-3 border small">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <div class="fw-bold text-dark">
+                                            👤 @member.Name @(isSelf ? "(אני)" : "")
+                                        </div>
+                                        <div class="text-muted fs-8">קוד אישי: @member.FriendCode</div>
+                                    </div>
+
+                                    @if (isMemberAdmin)
+                                    {
+                                        <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 fs-8">
+                                            HouseholdAdmin
+                                        </span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge bg-white text-muted border rounded-pill px-2 py-1 fs-8">
+                                            חבר/ה
+                                        </span>
+                                    }
+                                </div>
+
+                                @if (!isSelf)
+                                {
+                                    <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
+                                        @if (!isMemberAdmin)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-outline-success btn-sm rounded-pill px-2 py-0 fw-bold fs-8"
+                                                    style="color: #2d6a4f; border-color: #2d6a4f;"
+                                                    @onclick="() => PromoteMemberToAdmin(member)">
+                                                ⭐ הפוך למנהל
+                                            </button>
+                                        }
+
+                                        @if (confirmRemoveUserId == member.UserId)
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-danger btn-sm rounded-pill px-2 py-0 fw-bold fs-8"
+                                                    @onclick="() => RemoveMemberFromHousehold(member)">
+                                                אישור הסרה
+                                            </button>
+                                            <button type="button"
+                                                    class="btn btn-outline-secondary btn-sm rounded-pill px-2 py-0 fs-8"
+                                                    @onclick="() => confirmRemoveUserId = 0">
+                                                ביטול
+                                            </button>
+                                        }
+                                        else
+                                        {
+                                            <button type="button"
+                                                    class="btn btn-outline-danger btn-sm rounded-pill px-2 py-0 fw-bold fs-8"
+                                                    @onclick="() => confirmRemoveUserId = member.UserId">
+                                                הסר מהבית
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <!-- הוספת מצרך מהירה למזווה או לרשימת קניות -->
+                    <div class="bg-light p-2 rounded-3 border mb-3">
+                        <div class="row g-1">
+                            <div class="col-6">
+                                <select class="form-select form-select-sm rounded-3" @bind="addIngredientId">
+                                    <option value="0">בחר מצרך...</option>
+                                    @foreach (var ing in allApprovedIngredients.OrderBy(i => i.Name))
+                                    {
+                                        <option value="@ing.IngredientId">@ing.Name</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="col-3">
+                                <input type="number" step="0.5" min="0.5" class="form-control form-control-sm rounded-3"
+                                       placeholder="כמות" @bind="addIngredientQty" />
+                            </div>
+                            <div class="col-3">
+                                <button type="button" class="btn btn-success btn-sm w-100 rounded-3 fw-bold"
+                                        style="background-color: #2d6a4f; border: none;"
+                                        @onclick="AddItemToSelectedHousehold">
+                                    + הוסף
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    @if (activeHouseholdTab == "pantry")
+                    {
+                        @if (!SelectedHouseholdInStock.Any())
+                        {
+                            <p class="text-muted text-center small py-3">המזווה ריק כרגע. הוסיפו מצרכים למעלה.</p>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2">
+                                @foreach (var item in SelectedHouseholdInStock)
+                                {
+                                    <div class="d-flex justify-content-between align-items-center bg-light px-3 py-2 rounded-3 border small">
+                                        <div>
+                                            <div class="fw-bold text-dark">@GetIngredientName(item.IngredientId)</div>
+                                            <div class="text-muted fs-8">כמות: @item.Quantity.ToString("0.##")</div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-1">
+                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold"
+                                                    @onclick="() => ChangeQuantity(item, 1)">
+                                                +
+                                            </button>
+                                            <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold"
+                                                    @onclick="() => ChangeQuantity(item, -1)">
+                                                -
+                                            </button>
+                                            <button type="button" class="btn btn-outline-warning btn-sm py-0 px-2 text-dark fw-bold"
+                                                    title="העבר לרשימת קניות"
+                                                    @onclick="() => MoveToShoppingList(item)">
+                                                🛒
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                    else if (activeHouseholdTab == "shopping")
+                    {
+                        @if (!SelectedHouseholdShoppingList.Any())
+                        {
+                            <p class="text-muted text-center small py-3">רשימת הקניות ריקה 🎉</p>
+                        }
+                        else
+                        {
+                            <div class="d-flex flex-column gap-2">
+                                @foreach (var item in SelectedHouseholdShoppingList)
+                                {
+                                    <div class="d-flex justify-content-between align-items-center bg-light px-3 py-2 rounded-3 border small">
+                                        <span class="fw-bold text-dark">@GetIngredientName(item.IngredientId)</span>
+                                        <div class="d-flex gap-1">
+                                            <button type="button" class="btn btn-success btn-sm rounded-pill px-3 py-0 fw-bold"
+                                                    style="background-color: #2d6a4f; border: none;"
+                                                    @onclick="() => MarkAsPurchased(item)">
+                                                ✓ נקנה
+                                            </button>
+                                            <button type="button" class="btn btn-link btn-sm text-danger text-decoration-none p-0 px-1 fw-bold"
+                                                    @onclick="() => DeleteInventoryItem(item)">
+                                                ✕
+                                            </button>
+                                        </div>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <!-- ========================================== -->
+            <!-- התפריט הצדדי הראשי                        -->
+            <!-- ========================================== -->
+            <!-- תמונת פרופיל ושם המשתמש המחובר -->
+            <div class="text-center mb-4">
+                <div class="avatar-circle mx-auto mb-2 d-flex align-items-center justify-content-center bg-warning-subtle rounded-circle" style="width: 70px; height: 70px;">
+                    <span class="fs-1">😁</span>
+                </div>
+                <h5 class="fw-bold mb-0 text-dark">@(currentUser?.Name ?? "טוען...")</h5>
+                <small class="text-muted">
+                    @(IsHouseholdAdmin ? "מנהל/ת משק בית" : "הפרופיל שלי")
+                </small>
+            </div>
+
+            <!-- חלק 1: הקוד האישי שלי -->
+            <div class="mb-4">
+                <label class="fw-bold small text-dark mb-2">הקוד האישי שלי</label>
+                <div class="input-group">
+                    <button class="btn btn-success border-0 px-3 py-2 rounded-start-3 fw-bold"
+                            style="background-color: #2d6a4f;"
+                            @onclick="CopyFriendCode">
+                        @copyButtonText
+                    </button>
+                    <input type="text" class="form-control text-center fw-bold bg-white rounded-end-3 fs-6"
+                           value="@(currentUser?.FriendCode ?? "")" readonly />
+                </div>
+            </div>
+
+            <!-- חלק 2: הוספת חבר -->
+            <div class="mb-4">
+                <label class="fw-bold small text-dark mb-2">הוספת חבר</label>
+                <input type="text" class="form-control mb-3 text-center rounded-3 bg-light"
+                       placeholder="הכניסו קוד של חבר" @bind="friendCodeInput" />
+
+                <div class="small text-muted mb-2 text-center">ומי הוא בשבילך?</div>
+
+                <!-- תגיות יחס -->
+                <div class="d-flex flex-wrap gap-2 justify-content-center mb-3">
+                    @foreach (var rel in relationshipOptions)
+                    {
+                        <button class="btn btn-sm rounded-pill px-3 py-1 @(selectedRelationship == rel ? "btn-success" : "btn-outline-secondary")"
+                                style="@(selectedRelationship == rel ? "background-color: #2d6a4f; border-color: #2d6a4f;" : "")"
+                                @onclick="() => selectedRelationship = rel">
+                            @rel
+                        </button>
+                    }
+                </div>
+
+                <!-- הודעות שגיאה והצלחה -->
+                @if (!string.IsNullOrEmpty(friendErrorMessage))
+                {
+                    <div class="alert alert-danger py-1 px-2 fs-8 text-center mb-2">@friendErrorMessage</div>
+                }
+                @if (!string.IsNullOrEmpty(friendSuccessMessage))
+                {
+                    <div class="alert alert-success py-1 px-2 fs-8 text-center mb-2">@friendSuccessMessage</div>
+                }
+
+                <button class="btn btn-success w-100 py-2 rounded-3 fw-bold"
+                        style="background-color: #2d6a4f; border: none;"
+                        @onclick="AddFriend">
+                    הוסף
+                </button>
+
+                <!-- רשימת חברים שנוספו -->
+                @if (addedFriends.Any())
+                {
+                    <div class="mt-3">
+                        <label class="fw-bold fs-8 text-muted mb-2">חברים שנוספו:</label>
+                        <div class="d-flex flex-column gap-2">
+                            @foreach (var friend in addedFriends)
+                            {
+                                <div class="d-flex justify-content-between align-items-center bg-light p-2 rounded-3 border">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="fs-6">👤</span>
+                                        <span class="fw-bold small text-dark">@friend.Name</span>
+                                    </div>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 fs-8">
+                                        @friend.Relationship
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <hr class="text-muted opacity-25 my-4" />
+
+            <!-- חלק 3: משקי הבית שלי -->
+            <div class="mb-4">
+                <label class="fw-bold small text-dark mb-3">משקי הבית שלי</label>
+
+                <div class="d-flex flex-column gap-2 mb-3">
+                    @if (!myHouseholds.Any())
+                    {
+                        <div class="text-muted small text-center bg-light p-3 rounded-3 border">
+                            עדיין לא הצטרפת למשק בית
+                        </div>
+                    }
+                    else
+                    {
+                        @foreach (var house in myHouseholds)
+                        {
+                            int inStockCount = allInventory.Count(i => i.HouseholdId == house.HouseholdId && i.Quantity > 0);
+                            int membersCount = allUserHouseholds.Count(uh => uh.HouseholdId == house.HouseholdId);
+                            <div class="card border-light-subtle rounded-3 p-3 shadow-sm d-flex flex-row justify-content-between align-items-center cursor-pointer"
+                                 @onclick="() => OpenHouseholdDetails(house)">
+                                <div>
+                                    <div class="fw-bold text-dark fs-7">@house.HouseholdName 🏠</div>
+                                    <div class="text-muted fs-8">
+                                        @inStockCount מצרכים · @membersCount חברים · קוד: @house.JoinCode
+                                    </div>
+                                </div>
+                                <span class="text-muted fs-5">›</span>
+                            </div>
+                        }
+                    }
+                </div>
+
+                @if (!string.IsNullOrEmpty(householdMessage))
+                {
+                    <div class="alert alert-info py-1 px-2 fs-8 text-center mb-2">@householdMessage</div>
+                }
+
+                <!-- טופס יצירת משק בית חדש -->
+                @if (showCreateHouseholdForm)
+                {
+                    <div class="bg-light p-3 rounded-3 border mb-2">
+                        <input type="text" class="form-control form-control-sm rounded-3 mb-2 text-center"
+                               placeholder="שם משק הבית (למשל: משפחת כהן)" @bind="newHouseholdNameInput" />
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-success btn-sm flex-grow-1 rounded-3 fw-bold"
+                                    style="background-color: #2d6a4f; border: none;"
+                                    @onclick="SubmitCreateHousehold">
+                                צור בית
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm rounded-3"
+                                    @onclick="() => showCreateHouseholdForm = false">
+                                ביטול
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                <!-- טופס הצטרפות עם קוד הזמנה -->
+                @if (showJoinHouseholdForm)
+                {
+                    <div class="bg-light p-3 rounded-3 border mb-2">
+                        <input type="text" class="form-control form-control-sm rounded-3 mb-2 text-center"
+                               placeholder="הכניסו קוד הזמנה (למשל ALNB-2026)" @bind="joinHouseholdCodeInput" />
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-success btn-sm flex-grow-1 rounded-3 fw-bold"
+                                    style="background-color: #2d6a4f; border: none;"
+                                    @onclick="SubmitJoinHousehold">
+                                הצטרף
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm rounded-3"
+                                    @onclick="() => showJoinHouseholdForm = false">
+                                ביטול
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                <div class="d-flex flex-column gap-2">
+                    <button class="btn btn-outline-success w-100 py-2 rounded-3 fw-bold fs-7"
+                            style="color: #2d6a4f; border-color: #2d6a4f;"
+                            @onclick="ToggleCreateHouseholdForm">
+                        + צור משק בית חדש
+                    </button>
+                    <button class="btn btn-outline-success w-100 py-2 rounded-3 fw-bold fs-7"
+                            style="color: #2d6a4f; border-color: #2d6a4f;"
+                            @onclick="ToggleJoinHouseholdForm">
+                        הצטרף עם קוד הזמנה
+                    </button>
+                </div>
+            </div>
+
+            <hr class="text-muted opacity-25 my-3" />
+
+            <button class="btn btn-link text-danger text-decoration-none fw-bold w-100 text-center p-0 small"
+                    @onclick="HandleLogout">
+                התנתקות מהמערכת
+            </button>
+        }
+
+    </div>
+}
+
+<style>
+    .drawer-backdrop {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        background-color: rgba(0, 0, 0, 0.4);
+        z-index: 1040;
+    }
+
+    .side-drawer {
+        position: fixed;
+        top: 0;
+        right: 0;
+        width: 100%;
+        max-width: 380px;
+        height: 100vh;
+        background-color: #ffffff;
+        z-index: 1050;
+        overflow-y: auto;
+        box-shadow: -4px 0 15px rgba(0, 0, 0, 0.1);
+        transition: transform 0.3s ease-in-out;
+    }
+
+    .fs-7 {
+        font-size: 0.9rem;
+    }
+
+    .fs-8 {
+        font-size: 0.75rem;
+    }
+
+    .cursor-pointer {
+        cursor: pointer;
+    }
+</style>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+
+    private bool wasOpen = false;
+    private Users currentUser;
+    private int unreadNotificationsCount = 3;
+    private string friendCodeInput = string.Empty;
+    private string copyButtonText = "העתק";
+    private string selectedRelationship = "אמא";
+
+    private string friendErrorMessage = string.Empty;
+    private string friendSuccessMessage = string.Empty;
+
+    private List<string> relationshipOptions = new() { "אמא", "אבא", "אח", "שכן", "חברה", "+" };
+
+    private class FriendItem
+    {
+        public int UserId { get; set; }
+        public string Name { get; set; }
+        public string Relationship { get; set; }
+    }
+
+    private List<FriendItem> addedFriends = new();
+
+    // נתונים מהמסד
+    private List<Users> allUsers = new();
+    private List<User_Households> allUserHouseholds = new();
+    private List<Households> myHouseholds = new();
+    private List<Household_Inventory> allInventory = new();
+    private List<Ingredients> allApprovedIngredients = new();
+
+    private Households selectedHousehold = null;
+    private string activeHouseholdTab = "pantry";
+    private string householdCodeCopyText = "העתק";
+    private int addIngredientId = 0;
+    private float addIngredientQty = 1;
+
+    // ניהול חברי משק הבית (ל-HouseholdAdmin)
+    private string memberCodeInput = string.Empty;
+    private string memberErrorMessage = string.Empty;
+    private string memberSuccessMessage = string.Empty;
+    private int confirmRemoveUserId = 0;
+
+    private bool showCreateHouseholdForm = false;
+    private bool showJoinHouseholdForm = false;
+    private string newHouseholdNameInput = string.Empty;
+    private string joinHouseholdCodeInput = string.Empty;
+    private string householdMessage = string.Empty;
+
+    private bool IsHouseholdAdmin =>
+        string.Equals(currentUser?.Role?.Trim(), "HouseholdAdmin", StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<Household_Inventory> SelectedHouseholdInStock =>
+        selectedHousehold == null
+            ? Enumerable.Empty<Household_Inventory>()
+            : allInventory.Where(i => i.HouseholdId == selectedHousehold.HouseholdId && i.Quantity > 0);
+
+    private IEnumerable<Household_Inventory> SelectedHouseholdShoppingList =>
+        selectedHousehold == null
+            ? Enumerable.Empty<Household_Inventory>()
+            : allInventory.Where(i => i.HouseholdId == selectedHousehold.HouseholdId && i.IsInShoppingList);
+
+    private List<Users> SelectedHouseholdMembers
+    {
+        get
+        {
+            if (selectedHousehold == null)
+                return new List<Users>();
+
+            var memberIds = allUserHouseholds
+                .Where(uh => uh.HouseholdId == selectedHousehold.HouseholdId)
+                .Select(uh => uh.UserId)
+                .ToHashSet();
+
+            return allUsers
+                .Where(u => memberIds.Contains(u.UserId))
+                .OrderByDescending(u => string.Equals(u.Role?.Trim(), "HouseholdAdmin", StringComparison.OrdinalIgnoreCase))
+                .ThenBy(u => u.Name)
+                .ToList();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                var result = await MySession.GetAsync<Users>("UserObject");
+                if (result.Success && result.Value != null)
+                {
+                    currentUser = result.Value;
+                    await LoadHouseholdsAndInventory();
+                    StateHasChanged();
+                }
+            }
+            catch
+            {
+                // הימנעות מנפילה בזמן Prerender
+            }
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (IsOpen && !wasOpen && currentUser != null)
+        {
+            await LoadHouseholdsAndInventory();
+        }
+        wasOpen = IsOpen;
+    }
+
+    private async Task LoadHouseholdsAndInventory()
+    {
+        if (currentUser == null) return;
+
+        try
+        {
+            UsersDB usersDb = new UsersDB();
+            allUsers = await usersDb.GetAllAsync();
+
+            var refreshedSelf = allUsers.FirstOrDefault(u => u.UserId == currentUser.UserId);
+            if (refreshedSelf != null)
+            {
+                currentUser = refreshedSelf;
+            }
+
+            User_HouseholdsDB uhDb = new User_HouseholdsDB();
+            allUserHouseholds = await uhDb.GetAllAsync();
+
+            var myHouseholdIds = allUserHouseholds
+                .Where(x => x.UserId == currentUser.UserId)
+                .Select(x => x.HouseholdId)
+                .ToHashSet();
+
+            HouseholdsDB hDb = new HouseholdsDB();
+            var allH = await hDb.GetAllAsync();
+            myHouseholds = allH.Where(h => myHouseholdIds.Contains(h.HouseholdId)).ToList();
+
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            allInventory = await invDb.GetAllAsync();
+
+            IngredientsDB ingDb = new IngredientsDB();
+            var allIng = await ingDb.GetAllAsync();
+            allApprovedIngredients = allIng.Where(i => i.IsApproved).ToList();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading households in SideMenu: {ex.Message}");
+        }
+    }
+
+    private async Task CloseDrawer()
+    {
+        CloseHouseholdDetails();
+        IsOpen = false;
+        await IsOpenChanged.InvokeAsync(IsOpen);
+    }
+
+    private async Task CopyFriendCode()
+    {
+        string codeToCopy = currentUser?.FriendCode ?? "";
+        if (!string.IsNullOrEmpty(codeToCopy))
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", codeToCopy);
+            copyButtonText = "הועתק! ✓";
+            await Task.Delay(2000);
+            copyButtonText = "העתק";
+            StateHasChanged();
+        }
+    }
+
+    private async Task CopyHouseholdJoinCode()
+    {
+        if (selectedHousehold == null) return;
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", selectedHousehold.JoinCode);
+        householdCodeCopyText = "הועתק ✓";
+        await Task.Delay(2000);
+        householdCodeCopyText = "העתק";
+        StateHasChanged();
+    }
+
+    private async Task AddFriend()
+    {
+        friendErrorMessage = string.Empty;
+        friendSuccessMessage = string.Empty;
+
+        if (string.IsNullOrWhiteSpace(friendCodeInput))
+        {
+            friendErrorMessage = "אנא הכנס קוד חבר.";
+            return;
+        }
+
+        string cleanCode = friendCodeInput.Trim();
+
+        if (currentUser != null && cleanCode.Equals(currentUser.FriendCode, StringComparison.OrdinalIgnoreCase))
+        {
+            friendErrorMessage = "אינך יכול להוסיף את עצמך כחבר.";
+            return;
+        }
+
+        try
+        {
+            var response = await http.GetAsync($"https://localhost:7293/api/My/GetUserByFriendCode/{cleanCode}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                var friendObj = await response.Content.ReadFromJsonAsync<Users>();
+
+                if (friendObj != null)
+                {
+                    if (addedFriends.Any(f => f.UserId == friendObj.UserId))
+                    {
+                        friendErrorMessage = "חבר זה כבר מופיע ברשימה שלך.";
+                        return;
+                    }
+
+                    addedFriends.Add(new FriendItem
+                    {
+                        UserId = friendObj.UserId,
+                        Name = friendObj.Name,
+                        Relationship = selectedRelationship
+                    });
+
+                    friendSuccessMessage = $"החבר/ה {friendObj.Name} נוסף/ה בהצלחה!";
+                    friendCodeInput = string.Empty;
+                }
+            }
+            else
+            {
+                friendErrorMessage = "קוד חבר לא קיים במערכת.";
+            }
+        }
+        catch (Exception ex)
+        {
+            friendErrorMessage = "שגיאה בחיבור לשרת: " + ex.Message;
+        }
+    }
+
+    // ==========================================
+    // ניהול חברי משק הבית (HouseholdAdmin)
+    // ==========================================
+    private async Task AddMemberByPersonalCode()
+    {
+        memberErrorMessage = string.Empty;
+        memberSuccessMessage = string.Empty;
+
+        if (!IsHouseholdAdmin || selectedHousehold == null)
+            return;
+
+        if (string.IsNullOrWhiteSpace(memberCodeInput))
+        {
+            memberErrorMessage = "אנא הזן קוד אישי של המשתמש.";
+            return;
+        }
+
+        string cleanCode = memberCodeInput.Trim();
+        var targetUser = allUsers.FirstOrDefault(u =>
+            string.Equals(u.FriendCode?.Trim(), cleanCode, StringComparison.OrdinalIgnoreCase));
+
+        if (targetUser == null)
+        {
+            memberErrorMessage = "לא נמצא משתמש עם הקוד האישי שהוזן.";
+            return;
+        }
+
+        if (allUserHouseholds.Any(uh => uh.HouseholdId == selectedHousehold.HouseholdId && uh.UserId == targetUser.UserId))
+        {
+            memberErrorMessage = $"{targetUser.Name} כבר חבר/ה במשק בית זה.";
+            return;
+        }
+
+        try
+        {
+            User_HouseholdsDB uhDb = new User_HouseholdsDB();
+            await uhDb.InsertGetObjAsync(new User_Households
+            {
+                UserId = targetUser.UserId,
+                HouseholdId = selectedHousehold.HouseholdId,
+                JoinedAt = DateTime.Now
+            });
+
+            memberCodeInput = string.Empty;
+            memberSuccessMessage = $"{targetUser.Name} נוסף/ה למשק הבית בהצלחה!";
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            memberErrorMessage = "שגיאה בהוספת המשתמש: " + ex.Message;
+        }
+    }
+
+    private async Task PromoteMemberToAdmin(Users member)
+    {
+        memberErrorMessage = string.Empty;
+        memberSuccessMessage = string.Empty;
+
+        if (!IsHouseholdAdmin || member == null)
+            return;
+
+        try
+        {
+            member.Role = "HouseholdAdmin";
+            UsersDB usersDb = new UsersDB();
+            await usersDb.UpdateAsync(member);
+
+            memberSuccessMessage = $"{member.Name} הוגדר/ה כ-HouseholdAdmin של המשק!";
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            memberErrorMessage = "שגיאה בעדכון ההרשאה: " + ex.Message;
+        }
+    }
+
+    private async Task RemoveMemberFromHousehold(Users member)
+    {
+        memberErrorMessage = string.Empty;
+        memberSuccessMessage = string.Empty;
+
+        if (!IsHouseholdAdmin || selectedHousehold == null || member == null)
+            return;
+
+        if (currentUser != null && member.UserId == currentUser.UserId)
+            return;
+
+        try
+        {
+            var uhRow = allUserHouseholds.FirstOrDefault(uh =>
+                uh.HouseholdId == selectedHousehold.HouseholdId && uh.UserId == member.UserId);
+
+            if (uhRow != null)
+            {
+                User_HouseholdsDB uhDb = new User_HouseholdsDB();
+                await uhDb.DeleteAsync(uhRow);
+            }
+
+            confirmRemoveUserId = 0;
+            memberSuccessMessage = $"{member.Name} הוסר/ה ממשק הבית.";
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            memberErrorMessage = "שגיאה בהסרת המשתמש: " + ex.Message;
+        }
+    }
+
+    // ==========================================
+    // פעולות משקי בית, מזווה ורשימת קניות
+    // ==========================================
+    private void OpenHouseholdDetails(Households house)
+    {
+        selectedHousehold = house;
+        activeHouseholdTab = "pantry";
+        addIngredientId = 0;
+        addIngredientQty = 1;
+        memberCodeInput = string.Empty;
+        memberErrorMessage = string.Empty;
+        memberSuccessMessage = string.Empty;
+        confirmRemoveUserId = 0;
+    }
+
+    private void CloseHouseholdDetails()
+    {
+        selectedHousehold = null;
+        memberCodeInput = string.Empty;
+        memberErrorMessage = string.Empty;
+        memberSuccessMessage = string.Empty;
+        confirmRemoveUserId = 0;
+    }
+
+    private void ToggleCreateHouseholdForm()
+    {
+        householdMessage = string.Empty;
+        showCreateHouseholdForm = !showCreateHouseholdForm;
+        showJoinHouseholdForm = false;
+    }
+
+    private void ToggleJoinHouseholdForm()
+    {
+        householdMessage = string.Empty;
+        showJoinHouseholdForm = !showJoinHouseholdForm;
+        showCreateHouseholdForm = false;
+    }
+
+    private async Task SubmitCreateHousehold()
+    {
+        if (currentUser == null || string.IsNullOrWhiteSpace(newHouseholdNameInput))
+            return;
+
+        try
+        {
+            string newCode = "BM-" + Random.Shared.Next(1000, 9999);
+            HouseholdsDB hDb = new HouseholdsDB();
+            var created = await hDb.InsertGetObjAsync(new Households
+            {
+                HouseholdName = newHouseholdNameInput.Trim(),
+                JoinCode = newCode
+            });
+
+            if (created != null && created.HouseholdId > 0)
+            {
+                User_HouseholdsDB uhDb = new User_HouseholdsDB();
+                await uhDb.InsertGetObjAsync(new User_Households
+                {
+                    UserId = currentUser.UserId,
+                    HouseholdId = created.HouseholdId,
+                    JoinedAt = DateTime.Now
+                });
+
+                // שדרוג יוצר משק הבית ל-HouseholdAdmin אם היה RegularUser
+                if (!IsHouseholdAdmin)
+                {
+                    currentUser.Role = "HouseholdAdmin";
+                    UsersDB usersDb = new UsersDB();
+                    await usersDb.UpdateAsync(currentUser);
+                    await MySession.SetAsync("UserObject", currentUser);
+                }
+            }
+
+            newHouseholdNameInput = string.Empty;
+            showCreateHouseholdForm = false;
+            householdMessage = $"משק הבית נוצר בהצלחה! קוד הזמנה: {newCode}";
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            householdMessage = "שגיאה ביצירת משק בית: " + ex.Message;
+        }
+    }
+
+    private async Task SubmitJoinHousehold()
+    {
+        if (currentUser == null || string.IsNullOrWhiteSpace(joinHouseholdCodeInput))
+            return;
+
+        try
+        {
+            HouseholdsDB hDb = new HouseholdsDB();
+            var allH = await hDb.GetAllAsync();
+            var target = allH.FirstOrDefault(h =>
+                string.Equals(h.JoinCode?.Trim(), joinHouseholdCodeInput.Trim(), StringComparison.OrdinalIgnoreCase));
+
+            if (target == null)
+            {
+                householdMessage = "קוד הזמנה לא נמצא במערכת.";
+                return;
+            }
+
+            if (myHouseholds.Any(h => h.HouseholdId == target.HouseholdId))
+            {
+                householdMessage = "את/ה כבר חבר/ה במשק בית זה.";
+                return;
+            }
+
+            User_HouseholdsDB uhDb = new User_HouseholdsDB();
+            await uhDb.InsertGetObjAsync(new User_Households
+            {
+                UserId = currentUser.UserId,
+                HouseholdId = target.HouseholdId,
+                JoinedAt = DateTime.Now
+            });
+
+            joinHouseholdCodeInput = string.Empty;
+            showJoinHouseholdForm = false;
+            householdMessage = $"הצטרפת בהצלחה ל-{target.HouseholdName}!";
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            householdMessage = "שגיאה בהצטרפות למשק בית: " + ex.Message;
+        }
+    }
+
+    private async Task AddItemToSelectedHousehold()
+    {
+        if (selectedHousehold == null || addIngredientId <= 0)
+            return;
+
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            var existing = allInventory.FirstOrDefault(i =>
+                i.HouseholdId == selectedHousehold.HouseholdId && i.IngredientId == addIngredientId);
+
+            if (activeHouseholdTab == "pantry")
+            {
+                if (existing != null)
+                {
+                    existing.Quantity += addIngredientQty;
+                    existing.IsInShoppingList = false;
+                    await invDb.UpdateAsync(existing);
+                }
+                else
+                {
+                    await invDb.InsertGetObjAsync(new Household_Inventory
+                    {
+                        HouseholdId = selectedHousehold.HouseholdId,
+                        IngredientId = addIngredientId,
+                        Quantity = addIngredientQty,
+                        IsInShoppingList = false
+                    });
+                }
+            }
+            else
+            {
+                if (existing != null)
+                {
+                    existing.IsInShoppingList = true;
+                    await invDb.UpdateAsync(existing);
+                }
+                else
+                {
+                    await invDb.InsertGetObjAsync(new Household_Inventory
+                    {
+                        HouseholdId = selectedHousehold.HouseholdId,
+                        IngredientId = addIngredientId,
+                        Quantity = 0,
+                        IsInShoppingList = true
+                    });
+                }
+            }
+
+            addIngredientId = 0;
+            addIngredientQty = 1;
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error adding item: {ex.Message}");
+        }
+    }
+
+    private async Task ChangeQuantity(Household_Inventory item, float delta)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            item.Quantity += delta;
+
+            if (item.Quantity <= 0)
+            {
+                item.Quantity = 0;
+                item.IsInShoppingList = true;
+            }
+
+            await invDb.UpdateAsync(item);
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error updating quantity: {ex.Message}");
+        }
+    }
+
+    private async Task MoveToShoppingList(Household_Inventory item)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            item.Quantity = 0;
+            item.IsInShoppingList = true;
+            await invDb.UpdateAsync(item);
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error moving item: {ex.Message}");
+        }
+    }
+
+    private async Task MarkAsPurchased(Household_Inventory item)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            item.IsInShoppingList = false;
+            if (item.Quantity <= 0)
+                item.Quantity = 1;
+
+            await invDb.UpdateAsync(item);
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error marking purchased: {ex.Message}");
+        }
+    }
+
+    private async Task DeleteInventoryItem(Household_Inventory item)
+    {
+        try
+        {
+            Household_InventoryDB invDb = new Household_InventoryDB();
+            await invDb.DeleteAsync(item);
+            await LoadHouseholdsAndInventory();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error deleting item: {ex.Message}");
+        }
+    }
+
+    private string GetIngredientName(int ingredientId)
+    {
+        var ing = allApprovedIngredients.FirstOrDefault(i => i.IngredientId == ingredientId);
+        return ing != null ? ing.Name : $"מצרך #{ingredientId}";
+    }
+
+    private async Task HandleLogout()
+    {
+        await MySession.DeleteAsync("UserObject");
+        Nav.NavigateTo("/");
+    }
+}

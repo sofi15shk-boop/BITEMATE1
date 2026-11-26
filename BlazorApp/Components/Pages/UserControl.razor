@@ -1,0 +1,269 @@
+﻿@page "/user-control"
+@rendermode InteractiveServer
+@using Models
+@using DBL
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@inject UsersDB UsersDBService
+@inject NavigationManager Navigation
+@inject ProtectedSessionStorage MySession
+
+@if (currentUser == null)
+{
+    <div class="container mt-5 text-center" dir="rtl">
+        <p class="text-muted fs-5">בודק הרשאות מנהל מערכת...</p>
+    </div>
+}
+else
+{
+    <div class="d-flex min-vh-100 bg-light" dir="rtl">
+
+        <div class="d-flex min-vh-100 bg-light" dir="rtl">
+
+            <!-- בן 1: הסרגל הירוק -->
+            <div class="admin-sidebar text-white d-flex flex-column justify-content-between p-4 text-end"
+                 style="width: 260px; min-width: 260px; max-width: 260px; flex-shrink: 0; background-color: #1b3b2b;">
+                <div>
+                    <div class="d-flex align-items-center justify-content-start gap-2 mb-5">
+                        <h4 class="fw-bold m-0 text-white">BiteMate</h4>
+                        <span class="fs-5">🍽️</span>
+                    </div>
+
+                    <div class="nav flex-column gap-2 p-0">
+                        <a href="/admin" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                            לוח בקרה
+                        </a>
+                        <a href="/admin/catalog" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                            קטלוג מצרכים
+                        </a>
+                        <a href="/admin/recipes" class="nav-link text-end text-white-50 rounded-3 px-3 py-2 fw-bold sidebar-hover">
+                            תוכן ומתכונים
+                        </a>
+                        <a href="/user-control" class="nav-link text-end text-white rounded-3 px-3 py-2 fw-bold active-link">
+                            משתמשים והרשאות
+                        </a>
+                    </div>
+                </div>
+
+                <div class="text-end">
+                    <button class="btn btn-link text-white-50 text-decoration-none p-0 fw-bold border-0" @onclick="HandleLogout">
+                        יציאה
+                    </button>
+                </div>
+            </div>
+
+            <!-- בן 2: התוכן המרכזי (ללא תגיות מיותרות ביניהם!) -->
+            <div class="flex-grow-1 p-4 overflow-auto" style="min-width: 0;">
+                <!-- כאן נכנס תוכן הדף (הכותרות, הכרטיסיות והטבלאות) -->
+            </div>
+
+        </div>
+
+        <!-- אזור תוכן מרכזי -->
+        <div class="flex-grow-1 p-4 overflow-auto">
+            <h3 class="fw-bold text-dark mb-4">מרכז בקרת משתמשים</h3>
+
+            @if (isLoading)
+            {
+                <div class="d-flex align-items-center gap-2">
+                    <div class="spinner-border text-primary" role="status">
+                        <span class="visually-hidden">טוען...</span>
+                    </div>
+                    <span>טוען נתוני משתמשים...</span>
+                </div>
+            }
+            else
+            {
+                <!-- סרגל חיפוש וסינון -->
+                <div class="row mb-3 g-2">
+                    <div class="col-md-6">
+                        <input type="text" class="form-control" placeholder="חפש לפי שם או אימייל..."
+                               @bind="searchTerm" @bind:event="oninput" />
+                    </div>
+                    <div class="col-md-4">
+                        <select class="form-select form-select-sm"
+                                value="@currentUser.Role"
+                                @onchange="@(e => ChangeUserRole(currentUser, e.Value?.ToString()))">
+                            <option value="@Users.RegularUser">משתמש רגיל</option>
+                            <option value="HouseholdUser">משתמש משק בית</option>
+                            <option value="@Users.HouseholdAdmin">מנהל משק בית</option>
+                            <option value="@Users.SystemAdmin">אדמין מערכת</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- טבלת משתמשים -->
+                <div class="card border-0 shadow-sm rounded-4 p-3 bg-white">
+                    <div class="table-responsive">
+                        <table class="table table-hover table-striped align-middle m-0">
+                            <thead class="table-dark">
+                                <tr>
+                                    <th>ID</th>
+                                    <th>שם מלא</th>
+                                    <th>אימייל</th>
+                                    <th>תפקיד</th>
+                                    <th>סטטוס</th>
+                                    <th class="text-center">שינוי סטטוס חסימה</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var user in FilteredUsers)
+                                {
+                                    <tr class="@(user.IsBlocked ? "table-danger" : "")">
+                                        <td>@user.UserId</td>
+                                        <td>@user.Name</td>
+                                        <td>@user.Email</td>
+                                        <td>
+                                            <select class="form-select form-select-sm"
+                                                    value="@user.Role"
+                                                    @onchange="@(e => ChangeUserRole(user, e.Value?.ToString()))">
+                                                <option value="@Users.RegularUser">משתמש רגיל</option>
+                                                <option value="@Users.HouseholdAdmin">מנהל משק בית</option>
+                                                <option value="@Users.SystemAdmin">אדמין מערכת</option>
+                                            </select>
+                                        </td>
+                                        <td>
+                                            @if (user.IsBlocked)
+                                            {
+                                                <span class="badge bg-danger">חסום</span>
+                                            }
+                                            else
+                                            {
+                                                <span class="badge bg-success">פעיל</span>
+                                            }
+                                        </td>
+                                        <td class="text-center">
+                                            <button class="btn btn-sm @(user.IsBlocked ? "btn-outline-success" : "btn-outline-warning") px-3"
+                                                    @onclick="() => ToggleBlockStatus(user)">
+                                                @(user.IsBlocked ? "בטל חסימה" : "חסום משתמש")
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+}
+
+<style>
+    .active-link {
+        background-color: #2d6a4f !important;
+    }
+
+    .sidebar-hover:hover {
+        background-color: rgba(255, 255, 255, 0.1);
+        color: #ffffff !important;
+    }
+</style>
+
+@code {
+    private Users currentUser;
+    private List<Users> usersList = new();
+    private bool isLoading = true;
+    private string searchTerm = string.Empty;
+    private string selectedRoleFilter = string.Empty;
+    private string statusMessage = string.Empty;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            bool isAuthenticated = false;
+            try
+            {
+                var result = await MySession.GetAsync<Users>("UserObject");
+
+                if (result.Success && result.Value != null)
+                {
+                    if (string.Equals(result.Value.Role, Users.SystemAdmin, StringComparison.OrdinalIgnoreCase))
+                    {
+                        currentUser = result.Value;
+                        isAuthenticated = true;
+                    }
+                    else
+                    {
+                        Navigation.NavigateTo("/dashboard");
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Session error: {ex.Message}");
+            }
+
+            if (!isAuthenticated)
+            {
+                Navigation.NavigateTo("/");
+                return;
+            }
+
+            await LoadUsersAsync();
+        }
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        isLoading = true;
+        try
+        {
+            usersList = await UsersDBService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error loading users: {ex.Message}");
+        }
+        finally
+        {
+            isLoading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private IEnumerable<Users> FilteredUsers => usersList.Where(u =>
+        (string.IsNullOrWhiteSpace(searchTerm) ||
+         (!string.IsNullOrEmpty(u.Name) && u.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)) ||
+         (!string.IsNullOrEmpty(u.Email) && u.Email.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))) &&
+        (string.IsNullOrWhiteSpace(selectedRoleFilter) || u.Role == selectedRoleFilter)
+    );
+
+    private async Task ChangeUserRole(Users user, string? newRole)
+    {
+        if (string.IsNullOrEmpty(newRole) || user.Role == newRole) return;
+
+        string oldRole = user.Role;
+        user.Role = newRole;
+        statusMessage = string.Empty;
+
+        int rows = await UsersDBService.UpdateAsync(user);
+        if (rows <= 0)
+        {
+            user.Role = oldRole;
+            statusMessage = $"שגיאה בעדכון התפקיד עבור {user.Name} במסד הנתונים.";
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ToggleBlockStatus(Users user)
+    {
+        user.IsBlocked = !user.IsBlocked;
+        statusMessage = string.Empty;
+
+        int rows = await UsersDBService.UpdateAsync(user);
+        if (rows <= 0)
+        {
+            user.IsBlocked = !user.IsBlocked;
+            statusMessage = $"שגיאה בעדכון סטטוס החסימה עבור {user.Name} במסד הנתונים.";
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task HandleLogout()
+    {
+        await MySession.DeleteAsync("UserObject");
+        Navigation.NavigateTo("/");
+    }
+}
