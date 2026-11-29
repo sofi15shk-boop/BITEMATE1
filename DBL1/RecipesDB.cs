@@ -1,7 +1,7 @@
 ﻿using Models;
 using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Threading.Tasks;
 
 namespace DBL
 {
@@ -21,7 +21,10 @@ namespace DBL
             r.PrepTimeMinutes = int.Parse(row[5].ToString());
             r.Instructions = row[6]?.ToString() ?? string.Empty;
             r.AverageRating = float.Parse(row[7].ToString());
-            r.ImageUrl = row.Length > 8 && row[8] != null ? row[8].ToString() : string.Empty;
+            r.ImageUrl = row.Length > 8 && row[8] != null && row[8] != DBNull.Value ? row[8].ToString() : string.Empty;
+            r.IsApproved = row.Length > 9 && row[9] != null && row[9] != DBNull.Value
+                ? Convert.ToBoolean(row[9])
+                : true;
             return r;
         }
 
@@ -41,7 +44,8 @@ namespace DBL
                 { "prepTimeMinutes", recipe.PrepTimeMinutes },
                 { "instructions", recipe.Instructions },
                 { "averageRating", recipe.AverageRating },
-                { "imageUrl", recipe.ImageUrl }
+                { "imageUrl", recipe.ImageUrl ?? string.Empty },
+                { "is_approved", recipe.IsApproved ? 1 : 0 }
             };
             return (Recipes)await base.InsertGetObjAsync(fillValues);
         }
@@ -57,7 +61,8 @@ namespace DBL
                 { "prepTimeMinutes", recipe.PrepTimeMinutes },
                 { "instructions", recipe.Instructions },
                 { "averageRating", recipe.AverageRating },
-                { "imageUrl", recipe.ImageUrl }
+                { "imageUrl", recipe.ImageUrl ?? string.Empty },
+                { "is_approved", recipe.IsApproved ? 1 : 0 }
             };
             Dictionary<string, object> filterValues = new Dictionary<string, object>
             {
@@ -77,7 +82,10 @@ namespace DBL
 
         public async Task<Recipes> SelectByPkAsync(int id)
         {
-            Dictionary<string, object> p = new Dictionary<string, object> { { "recipeId", id } };
+            Dictionary<string, object> p = new Dictionary<string, object>
+            {
+                { "recipeId", id }
+            };
             List<Recipes> list = (List<Recipes>)await SelectAllAsync(p);
             return list.Count == 1 ? list[0] : null;
         }

@@ -15,6 +15,7 @@ namespace Models
         public string Instructions { get; set; } = string.Empty;
         public float AverageRating { get; set; }
         public string ImageUrl { get; set; } = string.Empty;
+        public bool IsApproved { get; set; } = false;
 
     }
 }

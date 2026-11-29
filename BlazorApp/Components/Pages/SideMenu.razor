@@ -31,7 +31,7 @@
         @if (selectedHousehold != null)
         {
             <!-- ========================================== -->
-            <!-- תצוגת משק בית נבחר: מזווה, קניות וניהול חברים -->
+            <!-- תצוגת משק בית נבחר: מזווה, קניות וחברים   -->
             <!-- ========================================== -->
             <div>
                 <button type="button"
@@ -43,10 +43,10 @@
                 <div class="bg-light rounded-4 p-3 border mb-3">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <h5 class="fw-bold text-dark m-0">🏡 @selectedHousehold.HouseholdName</h5>
-                        @if (IsHouseholdAdmin)
+                        @if (IsSelectedHouseholdAdmin)
                         {
                             <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 fs-8">
-                                מנהל משק בית
+                                מנהל משק הבית
                             </span>
                         }
                     </div>
@@ -75,50 +75,49 @@
                             @onclick='() => activeHouseholdTab = "shopping"'>
                         🛒 קניות (@SelectedHouseholdShoppingList.Count())
                     </button>
-
-                    @if (IsHouseholdAdmin)
-                    {
-                        <button type="button"
-                                class="btn btn-sm flex-grow-1 rounded-pill fw-bold px-2 @(activeHouseholdTab == "members" ? "btn-success" : "btn-outline-secondary")"
-                                style="@(activeHouseholdTab == "members" ? "background-color: #2d6a4f; border: none;" : "")"
-                                @onclick='() => activeHouseholdTab = "members"'>
-                            👥 חברים (@SelectedHouseholdMembers.Count)
-                        </button>
-                    }
+                    <button type="button"
+                            class="btn btn-sm flex-grow-1 rounded-pill fw-bold px-2 @(activeHouseholdTab == "members" ? "btn-success" : "btn-outline-secondary")"
+                            style="@(activeHouseholdTab == "members" ? "background-color: #2d6a4f; border: none;" : "")"
+                            @onclick='() => activeHouseholdTab = "members"'>
+                        👥 חברים (@SelectedHouseholdMembers.Count)
+                    </button>
                 </div>
 
-                @if (activeHouseholdTab == "members" && IsHouseholdAdmin)
+                @if (activeHouseholdTab == "members")
                 {
                     <!-- ========================================== -->
-                    <!-- ניהול חברי משק הבית (ל-HouseholdAdmin בלבד) -->
+                    <!-- חברי משק הבית (ניהול רק למנהל הבית הספציפי) -->
                     <!-- ========================================== -->
-                    <div class="bg-light p-3 rounded-3 border mb-3">
-                        <label class="fw-bold small text-dark mb-2 d-block">➕ הוספת חבר/ה לפי קוד אישי</label>
-                        <div class="d-flex gap-2">
-                            <input type="text" class="form-control form-control-sm rounded-3 text-center bg-white"
-                                   placeholder="הכנס קוד אישי (FriendCode)" @bind="memberCodeInput" />
-                            <button type="button" class="btn btn-success btn-sm rounded-3 px-3 fw-bold text-nowrap"
-                                    style="background-color: #2d6a4f; border: none;"
-                                    @onclick="AddMemberByPersonalCode">
-                                הוסף
-                            </button>
-                        </div>
+                    @if (IsSelectedHouseholdAdmin)
+                    {
+                        <div class="bg-light p-3 rounded-3 border mb-3">
+                            <label class="fw-bold small text-dark mb-2 d-block">➕ הוספת חבר/ה לפי קוד אישי</label>
+                            <div class="d-flex gap-2">
+                                <input type="text" class="form-control form-control-sm rounded-3 text-center bg-white"
+                                       placeholder="הכנס קוד אישי (FriendCode)" @bind="memberCodeInput" />
+                                <button type="button" class="btn btn-success btn-sm rounded-3 px-3 fw-bold text-nowrap"
+                                        style="background-color: #2d6a4f; border: none;"
+                                        @onclick="AddMemberByPersonalCode">
+                                    הוסף
+                                </button>
+                            </div>
 
-                        @if (!string.IsNullOrEmpty(memberErrorMessage))
-                        {
-                            <div class="alert alert-danger py-1 px-2 fs-8 text-center mt-2 mb-0">@memberErrorMessage</div>
-                        }
-                        @if (!string.IsNullOrEmpty(memberSuccessMessage))
-                        {
-                            <div class="alert alert-success py-1 px-2 fs-8 text-center mt-2 mb-0">@memberSuccessMessage</div>
-                        }
-                    </div>
+                            @if (!string.IsNullOrEmpty(memberErrorMessage))
+                            {
+                                <div class="alert alert-danger py-1 px-2 fs-8 text-center mt-2 mb-0">@memberErrorMessage</div>
+                            }
+                            @if (!string.IsNullOrEmpty(memberSuccessMessage))
+                            {
+                                <div class="alert alert-success py-1 px-2 fs-8 text-center mt-2 mb-0">@memberSuccessMessage</div>
+                            }
+                        </div>
+                    }
 
                     <label class="fw-bold small text-dark mb-2 d-block">חברי משק הבית (@SelectedHouseholdMembers.Count)</label>
                     <div class="d-flex flex-column gap-2">
                         @foreach (var member in SelectedHouseholdMembers)
                         {
-                            bool isMemberAdmin = string.Equals(member.Role?.Trim(), "HouseholdAdmin", StringComparison.OrdinalIgnoreCase);
+                            bool isThisHouseholdAdmin = member.UserId == selectedHousehold.AdminUserId;
                             bool isSelf = currentUser != null && member.UserId == currentUser.UserId;
 
                             <div class="bg-light p-2 rounded-3 border small">
@@ -130,10 +129,10 @@
                                         <div class="text-muted fs-8">קוד אישי: @member.FriendCode</div>
                                     </div>
 
-                                    @if (isMemberAdmin)
+                                    @if (isThisHouseholdAdmin)
                                     {
                                         <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 fs-8">
-                                            HouseholdAdmin
+                                            מנהל הבית
                                         </span>
                                     }
                                     else
@@ -144,16 +143,17 @@
                                     }
                                 </div>
 
-                                @if (!isSelf)
+                                <!-- פעולות ניהול זמינות אך ורק למנהל משק הבית הספציפי -->
+                                @if (IsSelectedHouseholdAdmin && !isSelf)
                                 {
                                     <div class="d-flex justify-content-end gap-2 mt-2 pt-2 border-top">
-                                        @if (!isMemberAdmin)
+                                        @if (!isThisHouseholdAdmin)
                                         {
                                             <button type="button"
                                                     class="btn btn-outline-success btn-sm rounded-pill px-2 py-0 fw-bold fs-8"
                                                     style="color: #2d6a4f; border-color: #2d6a4f;"
-                                                    @onclick="() => PromoteMemberToAdmin(member)">
-                                                ⭐ הפוך למנהל
+                                                    @onclick="() => TransferHouseholdAdmin(member)">
+                                                ⭐ הפוך למנהל הבית
                                             </button>
                                         }
 
@@ -285,15 +285,13 @@
             <!-- ========================================== -->
             <!-- התפריט הצדדי הראשי                        -->
             <!-- ========================================== -->
-            <!-- תמונת פרופיל ושם המשתמש המחובר -->
+
             <div class="text-center mb-4">
                 <div class="avatar-circle mx-auto mb-2 d-flex align-items-center justify-content-center bg-warning-subtle rounded-circle" style="width: 70px; height: 70px;">
                     <span class="fs-1">😁</span>
                 </div>
                 <h5 class="fw-bold mb-0 text-dark">@(currentUser?.Name ?? "טוען...")</h5>
-                <small class="text-muted">
-                    @(IsHouseholdAdmin ? "מנהל/ת משק בית" : "הפרופיל שלי")
-                </small>
+                <small class="text-muted">הפרופיל שלי</small>
             </div>
 
             <!-- חלק 1: הקוד האישי שלי -->
@@ -318,7 +316,6 @@
 
                 <div class="small text-muted mb-2 text-center">ומי הוא בשבילך?</div>
 
-                <!-- תגיות יחס -->
                 <div class="d-flex flex-wrap gap-2 justify-content-center mb-3">
                     @foreach (var rel in relationshipOptions)
                     {
@@ -330,7 +327,6 @@
                     }
                 </div>
 
-                <!-- הודעות שגיאה והצלחה -->
                 @if (!string.IsNullOrEmpty(friendErrorMessage))
                 {
                     <div class="alert alert-danger py-1 px-2 fs-8 text-center mb-2">@friendErrorMessage</div>
@@ -346,7 +342,6 @@
                     הוסף
                 </button>
 
-                <!-- רשימת חברים שנוספו -->
                 @if (addedFriends.Any())
                 {
                     <div class="mt-3">
@@ -388,10 +383,20 @@
                         {
                             int inStockCount = allInventory.Count(i => i.HouseholdId == house.HouseholdId && i.Quantity > 0);
                             int membersCount = allUserHouseholds.Count(uh => uh.HouseholdId == house.HouseholdId);
+                            bool isAdminOfThisHouse = currentUser != null && house.AdminUserId == currentUser.UserId;
+
                             <div class="card border-light-subtle rounded-3 p-3 shadow-sm d-flex flex-row justify-content-between align-items-center cursor-pointer"
                                  @onclick="() => OpenHouseholdDetails(house)">
                                 <div>
-                                    <div class="fw-bold text-dark fs-7">@house.HouseholdName 🏠</div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="fw-bold text-dark fs-7">@house.HouseholdName 🏠</span>
+                                        @if (isAdminOfThisHouse)
+                                        {
+                                            <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0" style="font-size: 0.65rem;">
+                                                מנהל
+                                            </span>
+                                        }
+                                    </div>
                                     <div class="text-muted fs-8">
                                         @inStockCount מצרכים · @membersCount חברים · קוד: @house.JoinCode
                                     </div>
@@ -407,7 +412,6 @@
                     <div class="alert alert-info py-1 px-2 fs-8 text-center mb-2">@householdMessage</div>
                 }
 
-                <!-- טופס יצירת משק בית חדש -->
                 @if (showCreateHouseholdForm)
                 {
                     <div class="bg-light p-3 rounded-3 border mb-2">
@@ -427,7 +431,6 @@
                     </div>
                 }
 
-                <!-- טופס הצטרפות עם קוד הזמנה -->
                 @if (showJoinHouseholdForm)
                 {
                     <div class="bg-light p-3 rounded-3 border mb-2">
@@ -548,7 +551,7 @@
     private int addIngredientId = 0;
     private float addIngredientQty = 1;
 
-    // ניהול חברי משק הבית (ל-HouseholdAdmin)
+    // ניהול חברי משק הבית הספציפי
     private string memberCodeInput = string.Empty;
     private string memberErrorMessage = string.Empty;
     private string memberSuccessMessage = string.Empty;
@@ -560,8 +563,11 @@
     private string joinHouseholdCodeInput = string.Empty;
     private string householdMessage = string.Empty;
 
-    private bool IsHouseholdAdmin =>
-        string.Equals(currentUser?.Role?.Trim(), "HouseholdAdmin", StringComparison.OrdinalIgnoreCase);
+    // בדיקה ממוקדת: האם המשתמש הנוכחי הוא המנהל של משק הבית הספציפי שנבחר
+    private bool IsSelectedHouseholdAdmin =>
+        selectedHousehold != null &&
+        currentUser != null &&
+        selectedHousehold.AdminUserId == currentUser.UserId;
 
     private IEnumerable<Household_Inventory> SelectedHouseholdInStock =>
         selectedHousehold == null
@@ -587,7 +593,7 @@
 
             return allUsers
                 .Where(u => memberIds.Contains(u.UserId))
-                .OrderByDescending(u => string.Equals(u.Role?.Trim(), "HouseholdAdmin", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(u => u.UserId == selectedHousehold.AdminUserId)
                 .ThenBy(u => u.Name)
                 .ToList();
         }
@@ -609,7 +615,6 @@
             }
             catch
             {
-                // הימנעות מנפילה בזמן Prerender
             }
         }
     }
@@ -632,12 +637,6 @@
             UsersDB usersDb = new UsersDB();
             allUsers = await usersDb.GetAllAsync();
 
-            var refreshedSelf = allUsers.FirstOrDefault(u => u.UserId == currentUser.UserId);
-            if (refreshedSelf != null)
-            {
-                currentUser = refreshedSelf;
-            }
-
             User_HouseholdsDB uhDb = new User_HouseholdsDB();
             allUserHouseholds = await uhDb.GetAllAsync();
 
@@ -649,6 +648,11 @@
             HouseholdsDB hDb = new HouseholdsDB();
             var allH = await hDb.GetAllAsync();
             myHouseholds = allH.Where(h => myHouseholdIds.Contains(h.HouseholdId)).ToList();
+
+            if (selectedHousehold != null)
+            {
+                selectedHousehold = myHouseholds.FirstOrDefault(h => h.HouseholdId == selectedHousehold.HouseholdId);
+            }
 
             Household_InventoryDB invDb = new Household_InventoryDB();
             allInventory = await invDb.GetAllAsync();
@@ -751,14 +755,14 @@
     }
 
     // ==========================================
-    // ניהול חברי משק הבית (HouseholdAdmin)
+    // ניהול חברי משק הבית הספציפי (adminUserId)
     // ==========================================
     private async Task AddMemberByPersonalCode()
     {
         memberErrorMessage = string.Empty;
         memberSuccessMessage = string.Empty;
 
-        if (!IsHouseholdAdmin || selectedHousehold == null)
+        if (!IsSelectedHouseholdAdmin || selectedHousehold == null)
             return;
 
         if (string.IsNullOrWhiteSpace(memberCodeInput))
@@ -803,26 +807,26 @@
         }
     }
 
-    private async Task PromoteMemberToAdmin(Users member)
+    private async Task TransferHouseholdAdmin(Users member)
     {
         memberErrorMessage = string.Empty;
         memberSuccessMessage = string.Empty;
 
-        if (!IsHouseholdAdmin || member == null)
+        if (!IsSelectedHouseholdAdmin || selectedHousehold == null || member == null)
             return;
 
         try
         {
-            member.Role = "HouseholdAdmin";
-            UsersDB usersDb = new UsersDB();
-            await usersDb.UpdateAsync(member);
+            selectedHousehold.AdminUserId = member.UserId;
+            HouseholdsDB hDb = new HouseholdsDB();
+            await hDb.UpdateAsync(selectedHousehold);
 
-            memberSuccessMessage = $"{member.Name} הוגדר/ה כ-HouseholdAdmin של המשק!";
+            memberSuccessMessage = $"ניהול משק הבית הועבר אל {member.Name}!";
             await LoadHouseholdsAndInventory();
         }
         catch (Exception ex)
         {
-            memberErrorMessage = "שגיאה בעדכון ההרשאה: " + ex.Message;
+            memberErrorMessage = "שגיאה בהעברת ניהול משק הבית: " + ex.Message;
         }
     }
 
@@ -831,7 +835,7 @@
         memberErrorMessage = string.Empty;
         memberSuccessMessage = string.Empty;
 
-        if (!IsHouseholdAdmin || selectedHousehold == null || member == null)
+        if (!IsSelectedHouseholdAdmin || selectedHousehold == null || member == null)
             return;
 
         if (currentUser != null && member.UserId == currentUser.UserId)
@@ -908,7 +912,8 @@
             var created = await hDb.InsertGetObjAsync(new Households
             {
                 HouseholdName = newHouseholdNameInput.Trim(),
-                JoinCode = newCode
+                JoinCode = newCode,
+                AdminUserId = currentUser.UserId
             });
 
             if (created != null && created.HouseholdId > 0)
@@ -920,15 +925,6 @@
                     HouseholdId = created.HouseholdId,
                     JoinedAt = DateTime.Now
                 });
-
-                // שדרוג יוצר משק הבית ל-HouseholdAdmin אם היה RegularUser
-                if (!IsHouseholdAdmin)
-                {
-                    currentUser.Role = "HouseholdAdmin";
-                    UsersDB usersDb = new UsersDB();
-                    await usersDb.UpdateAsync(currentUser);
-                    await MySession.SetAsync("UserObject", currentUser);
-                }
             }
 
             newHouseholdNameInput = string.Empty;
